@@ -1,3 +1,3 @@
 export * from "./export";
-export { elementsOverlappingBBox } from "@prof/element";
+export * from "./shape";
 export { getCommonBounds } from "@prof/element";

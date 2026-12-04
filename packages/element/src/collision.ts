@@ -84,21 +84,25 @@ export const shouldTestInside = (element: ExcalidrawElement) => {
     return false;
   }
 
-  const isDraggableFromInside =
-    (hasBackground(element.type) && !isTransparent(element.backgroundColor)) ||
-    hasBoundTextElement(element) ||
+  if (element.type === "line" || element.type === "freedraw") {
+    return isPathALoop(element.points);
+  }
+
+  if (
+    element.type === "rectangle" ||
+    element.type === "diamond" ||
+    element.type === "ellipse" ||
     isIframeLikeElement(element) ||
-    isTextElement(element);
-
-  if (element.type === "line") {
-    return isDraggableFromInside && isPathALoop(element.points);
+    isTextElement(element) ||
+    isImageElement(element) ||
+    hasBoundTextElement(element)
+  ) {
+    return true;
   }
 
-  if (element.type === "freedraw") {
-    return isDraggableFromInside && isPathALoop(element.points);
-  }
-
-  return isDraggableFromInside || isImageElement(element);
+  return (
+    hasBackground(element.type) && !isTransparent(element.backgroundColor)
+  );
 };
 
 export type HitTestArgs = {

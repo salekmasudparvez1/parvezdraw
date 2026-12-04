@@ -1,30 +1,33 @@
 {
   "compilerOptions": {
-    "target": "ESNext",
-    "strict": true,
-    "skipLibCheck": true,
-    "declaration": true,
-    "allowSyntheticDefaultImports": true,
+    "target": "ES2022",
+    "lib": ["DOM", "DOM.Iterable", "ESNext"],
     "module": "ESNext",
     "moduleResolution": "bundler",
-    "resolveJsonModule": true,
     "jsx": "react-jsx",
-    "emitDeclarationOnly": true,
+    "strict": true,
+    "esModuleInterop": true,
+    "allowSyntheticDefaultImports": true,
+    "resolveJsonModule": true,
+    "isolatedModules": true,
+    "skipLibCheck": true,
+    "forceConsistentCasingInFileNames": true,
+    "noEmit": true,
     "paths": {
       "@prof/common": ["./common/src/index.ts"],
       "@prof/common/*": ["./common/src/*"],
       "@prof/element": ["./element/src/index.ts"],
       "@prof/element/*": ["./element/src/*"],
-      "@prof/core": ["./prof/index.tsx"],
-      "@prof/core/*": ["./prof/*"],
-      "@excalidraw/laser-pointer": ["./laser-pointer/src/index.ts"],
-      "@excalidraw/laser-pointer/*": ["./laser-pointer/src/*"],
       "@prof/math": ["./math/src/index.ts"],
       "@prof/math/*": ["./math/src/*"],
       "@prof/utils": ["./utils/src/index.ts"],
       "@prof/utils/*": ["./utils/src/*"],
+      "@prof/core": ["./prof/index.tsx"],
+      "@prof/core/*": ["./prof/*"],
+      "@prof/fractional-indexing": ["./fractional-indexing/src/index.ts"],
+      "@prof/laser-pointer": ["./laser-pointer/src/index.ts"],
       "@excalidraw/fractional-indexing": ["./fractional-indexing/src/index.ts"],
-      "@excalidraw/fractional-indexing/*": ["./fractional-indexing/src/*"]
+      "@excalidraw/laser-pointer": ["./laser-pointer/src/index.ts"]
     }
   }
 }

@@ -1,770 +1,458 @@
 import {
-  arrayToMap,
   easeOut,
-  isBounds,
   MAX_ZOOM,
   MIN_ZOOM,
-  viewportCoordsToSceneCoords,
-  ZOOM_STEP,
+  type Bounds,
 } from "@prof/common";
-import { clamp, pointDistance, pointFrom, roundToStep } from "@prof/math";
-
+import { clamp } from "@prof/math";
 import {
-  CaptureUpdateAction,
   getCommonBounds,
-  getElementBounds,
   getElementsInGroup,
-  getVisibleElements,
+  getNonDeletedElements,
   isElementLink,
-  isExcalidrawElement,
   parseElementLinkFromURL,
 } from "@prof/element";
 
-import type { SceneBounds } from "@prof/element";
-
-import type { Bounds } from "@prof/common";
 import type {
   ExcalidrawElement,
-  NonDeleted,
   NonDeletedSceneElementsMap,
 } from "@prof/element/types";
 
 import { AnimationController } from "./renderer/animation";
-import { getNormalizedZoom } from "./scene";
+import { getNormalizedZoom } from "./scene/normalize";
 
 import type {
   AppState,
   NormalizedZoomValue,
   Offsets,
-  PointerCoords,
   ScrollConstraints,
   ViewportOffsets,
-  Zoom,
 } from "./types";
 
-export const SCROLL_TO_CONTENT_ANIMATION_KEY = "animateScrollToContent";
+export const DEFAULT_OVERSCROLL = 60;
+export const SCROLL_TO_CONTENT_ANIMATION_KEY = "scrollToContent";
+const DEFAULT_SCROLL_ANIMATION_DURATION = 300;
+const SNAP_BACK_ANIMATION_DURATION = 200;
 
-const DEFAULT_SCROLL_ANIMATION_DURATION = 500;
+export type ViewportFit = "contain" | "scale-down" | "none";
 
-/** rubberband snap-back animation duration, in ms — kept snappier than the
- * default scroll animation so releasing an overscroll feels responsive */
-const SNAP_BACK_ANIMATION_DURATION = 250;
-
-/** default rubberband overscroll give for scroll locks, in viewport px */
-export const DEFAULT_OVERSCROLL = 150;
-
-export type AnimationOptions = {
-  duration?: number;
-};
-
-export type SetViewportRect = {
-  x: number;
-  y: number;
-  width?: number;
-  height?: number;
-};
-
-export const isSetViewportRect = (
-  target: unknown,
-): target is SetViewportRect => {
-  if (!target || typeof target !== "object" || Array.isArray(target)) {
-    return false;
-  }
-
-  const rect = target as Partial<SetViewportRect>;
-  return (
-    typeof rect.x === "number" &&
-    typeof rect.y === "number" &&
-    (rect.width == null || typeof rect.width === "number") &&
-    (rect.height == null || typeof rect.height === "number")
-  );
-};
+export type ViewportTarget =
+  | ExcalidrawElement
+  | readonly ExcalidrawElement[]
+  | ExcalidrawElement["id"]
+  | Bounds;
 
 export type SetViewportOptions = {
-  /**
-   * what to show in the viewport: an explicit scene-coordinate box/rect,
-   * element(s), or an element id / element-link URL.
-   *
-   * IMPORTANT: if supplying ExcalidrawElement(s), only non-deleted elements
-   * that actually exist on the canvas are considered. If you want to navigate
-   * to elements that's not on canvas yet, supply their bounds by using
-   * `getCommonBounds` (see {@link getCommonBounds}).
-   */
-  target:
-    | Bounds
-    | SetViewportRect
-    | ExcalidrawElement
-    | readonly ExcalidrawElement[]
-    | string;
-
-  /**
-   * @see https://developer.mozilla.org/en-US/docs/Web/CSS/Reference/Properties/object-fit
-   *
-   * - `scale-down` - zoom out so the target fits the viewport, never zooming past 100%
-   * - `contain` - zoom the target so it fills the viewport (may exceed 100%)
-   * - `none` - keep the current zoom, only center the target in the viewport
-   */
-  fit?: "scale-down" | "contain" | "none";
-
-  lock?: {
-    /** constraints panning to the target box */
-    scroll?: ScrollConstraints["lockScroll"];
-    /** makes the resolved zoom the minimum zoom */
-    zoom?: ScrollConstraints["lockZoom"];
-    /**
-     * Rubberband give past the lock, in viewport px (zoom-independent): how
-     * far the user can pan beyond the constraint before snapping back.
-     * `true` (default) uses {@link DEFAULT_OVERSCROLL}, `false` disables
-     * (rigid lock), a number sets the give explicitly.
-     */
-    overscroll?: boolean | number;
-  };
-
-  animation?: AnimationOptions | boolean;
-
-  /**
-   * CSS-style per-side viewport insets, in viewport pixels
-   * (zoom-independent) — static values, editor-UI-derived (`ui`), or a
-   * combination. See {@link ViewportOffsets}.
-   */
+  target: ViewportTarget;
+  fit?: ViewportFit;
+  animation?: boolean | { duration?: number };
   offsets?: ViewportOffsets;
+  lock?:
+    | boolean
+    | {
+        zoom?: boolean;
+        overscroll?: number;
+      };
 };
 
-type Viewport = Pick<AppState, "scrollX" | "scrollY" | "zoom">;
+const isBoundsTuple = (target: unknown): target is Bounds =>
+  Array.isArray(target) &&
+  target.length === 4 &&
+  target.every((n) => typeof n === "number");
 
-const resolveAnimationDuration = (
-  animation: AnimationOptions | boolean | undefined,
-): number | null => {
-  if (animation === false) {
-    return null;
-  }
-  if (animation === true || animation == null) {
-    return DEFAULT_SCROLL_ANIMATION_DURATION;
-  }
-  return animation.duration ?? DEFAULT_SCROLL_ANIMATION_DURATION;
-};
-
-const resolveOverscroll = (
-  overscroll: boolean | number | undefined,
-): number => {
-  if (overscroll === false) {
-    return 0;
-  }
-  if (overscroll === true || overscroll == null) {
-    return DEFAULT_OVERSCROLL;
-  }
-  return Math.max(overscroll, 0);
-};
-
-/**
- * Clamps a single scroll axis so the visible scene span stays inside the box.
- * The visible span is `[-scroll, -scroll + visibleSize]`; we keep it within
- * `[boxStart, boxStart + boxSize]`, expanded by `offsetStart`/`offsetEnd` at
- * the low/high edge. When the box can't cover the viewport on this axis (the
- * viewport is larger than the box) the box rests centered instead.
- * `overscroll` is pure rubberband give: it widens the allowed range by that
- * much on both sides of the resting position, regardless of the geometry.
- */
-const constrainScrollAxis = (
-  scroll: number,
-  boxStart: number,
-  boxSize: number,
-  visibleSize: number,
-  offsetStart: number,
-  offsetEnd: number,
-  overscroll: number,
-): number => {
-  const max = -boxStart + offsetStart;
-  const min = visibleSize - (boxStart + boxSize) - offsetEnd;
-  if (min > max) {
-    // box can't cover the viewport: rest at center, with rubberband give
-    const center = (min + max) / 2;
-    return clamp(scroll, center - overscroll, center + overscroll);
-  }
-  return clamp(scroll, min - overscroll, max + overscroll);
-};
-
-/**
- * Clamps a proposed scroll/zoom against the active lock (`scrollConstraints`).
- * Returns the input scroll/zoom unchanged when there is no lock.
- * `overscroll` (screen px, zoom-independent) is rubberband give past the
- * resting clamp — pass 0 for a hard clamp.
- */
-export const constrainScrollState = (
-  state: Pick<
-    AppState,
-    "scrollX" | "scrollY" | "zoom" | "width" | "height" | "scrollConstraints"
-  >,
-  overscroll = 0,
-): Viewport => {
-  const { scrollConstraints, width, height } = state;
-
-  if (!scrollConstraints) {
-    return { scrollX: state.scrollX, scrollY: state.scrollY, zoom: state.zoom };
+export const resolveViewportTarget = (
+  target: ViewportTarget,
+  elementsMap: NonDeletedSceneElementsMap,
+  appState: Pick<AppState, "selectedGroupIds">,
+): {
+  bounds: Bounds | null;
+  type: "element" | "elements" | "bounds" | "link" | "unknown";
+} => {
+  if (isBoundsTuple(target)) {
+    return { bounds: target, type: "bounds" };
   }
 
-  const minZoom = scrollConstraints.lockZoom
-    ? scrollConstraints.zoom
-    : MIN_ZOOM;
-  const zoomValue = getNormalizedZoom(
-    clamp(state.zoom.value, minZoom, MAX_ZOOM),
-  );
+  if (typeof target === "string") {
+    const isLink = isElementLink(target);
+    const id = isLink ? parseElementLinkFromURL(target) : target;
+    if (!id) {
+      return { bounds: null, type: isLink ? "link" : "unknown" };
+    }
 
-  if (!scrollConstraints.lockScroll) {
-    return {
-      scrollX: state.scrollX,
-      scrollY: state.scrollY,
-      zoom: { value: zoomValue },
-    };
+    const element = elementsMap.get(id);
+    if (element && !element.isDeleted) {
+      return {
+        bounds: getCommonBounds([element]),
+        type: isLink ? "link" : "element",
+      };
+    }
+
+    const groupElements = getElementsInGroup(elementsMap, id).filter(
+      (el) => !el.isDeleted,
+    );
+    if (groupElements.length > 0) {
+      return {
+        bounds: getCommonBounds(groupElements),
+        type: isLink ? "link" : "elements",
+      };
+    }
+
+    return { bounds: null, type: isLink ? "link" : "unknown" };
   }
 
-  const give = Math.max(overscroll, 0) / zoomValue;
-  const offsets = scrollConstraints.offsets;
-  const offsetTop = (offsets?.top ?? 0) / zoomValue;
-  const offsetRight = (offsets?.right ?? 0) / zoomValue;
-  const offsetBottom = (offsets?.bottom ?? 0) / zoomValue;
-  const offsetLeft = (offsets?.left ?? 0) / zoomValue;
-
-  return {
-    scrollX: constrainScrollAxis(
-      state.scrollX,
-      scrollConstraints.x,
-      scrollConstraints.width,
-      width / zoomValue,
-      offsetLeft,
-      offsetRight,
-      give,
-    ),
-    scrollY: constrainScrollAxis(
-      state.scrollY,
-      scrollConstraints.y,
-      scrollConstraints.height,
-      height / zoomValue,
-      offsetTop,
-      offsetBottom,
-      give,
-    ),
-    zoom: { value: zoomValue },
-  };
-};
-
-export const isViewportOverscrolled = (
-  state: Pick<
-    AppState,
-    "scrollX" | "scrollY" | "zoom" | "width" | "height" | "scrollConstraints"
-  >,
-): boolean => {
-  if (!state.scrollConstraints) {
-    return false;
+  if (Array.isArray(target)) {
+    const nonDeleted = target.filter((el) => el && !el.isDeleted);
+    if (!nonDeleted.length) {
+      return { bounds: null, type: "elements" };
+    }
+    return { bounds: getCommonBounds(nonDeleted), type: "elements" };
   }
 
-  const target = constrainScrollState(state); // hard clamp (no overscroll give)
-
-  return (
-    target.scrollX !== state.scrollX ||
-    target.scrollY !== state.scrollY ||
-    target.zoom.value !== state.zoom.value
-  );
-};
-
-/**
- * Rubberband snap-back: animates the viewport from its current (possibly
- * overscrolled) position back inside the lock box via the shared
- * AnimationController. No-op when already within the hard bounds (or when there
- * is no lock).
- */
-export const animateToConstraints = (
-  state: Pick<
-    AppState,
-    "scrollX" | "scrollY" | "zoom" | "width" | "height" | "scrollConstraints"
-  >,
-  onFrame: (
-    viewport: Pick<
-      AppState,
-      "scrollX" | "scrollY" | "zoom" | "shouldCacheIgnoreZoom"
-    >,
-  ) => void,
-  duration = SNAP_BACK_ANIMATION_DURATION,
-) => {
-  const target = constrainScrollState(state); // hard clamp (no overscroll give)
-
-  if (
-    target.scrollX === state.scrollX &&
-    target.scrollY === state.scrollY &&
-    target.zoom.value === state.zoom.value
-  ) {
-    return;
+  if (target && typeof target === "object" && "id" in target) {
+    if (target.isDeleted) {
+      return { bounds: null, type: "element" };
+    }
+    return { bounds: getCommonBounds([target]), type: "element" };
   }
 
-  animateToViewport(state, target, duration, onFrame);
-};
-
-/**
- * Scrolls (and, per `fit`, zooms) the viewport so the given target box is in
- * view, optionally animating the transition. `onComplete` runs once the
- * viewport has settled on the target.
- */
-export const setViewportToBounds = (
-  state: AppState,
-  bounds: Bounds,
-  // NOTE offsets must be resolved (see `App.resolveViewportOffsets`)
-  opts: Pick<SetViewportOptions, "fit" | "animation"> & { offsets?: Offsets },
-  onFrame: (
-    state: Pick<
-      AppState,
-      "scrollX" | "scrollY" | "zoom" | "shouldCacheIgnoreZoom"
-    >,
-  ) => void,
-  onComplete?: () => void,
-) => {
-  AnimationController.cancel(SCROLL_TO_CONTENT_ANIMATION_KEY);
-
-  const viewport = getTargetViewport(state, bounds, opts.fit, opts.offsets);
-
-  const duration = resolveAnimationDuration(opts.animation);
-
-  if (duration === null) {
-    // no animation: jump straight to the target. Re-enable zoom caching in
-    // case we just cancelled an in-flight animation that had suppressed it.
-    onFrame({ ...viewport, shouldCacheIgnoreZoom: false });
-    onComplete?.();
-  } else {
-    animateToViewport(state, viewport, duration, onFrame, onComplete);
-  }
-};
-
-const zoomValueToFitBoundsOnViewport = (
-  bounds: SceneBounds,
-  viewportDimensions: { width: number; height: number },
-) => {
-  const [x1, y1, x2, y2] = bounds;
-  const commonBoundsWidth = x2 - x1;
-  const zoomValueForWidth = viewportDimensions.width / commonBoundsWidth;
-  const commonBoundsHeight = y2 - y1;
-  const zoomValueForHeight = viewportDimensions.height / commonBoundsHeight;
-  const smallestZoomValue = Math.min(zoomValueForWidth, zoomValueForHeight);
-
-  return Math.min(smallestZoomValue, 1);
+  void appState;
+  return { bounds: null, type: "unknown" };
 };
 
 export const zoomToFitBounds = ({
   bounds,
   appState,
-  canvasOffsets,
   fit = "scale-down",
-  minZoom = -Infinity,
-  maxZoom = Infinity,
-  steppedZoom = false,
+  canvasOffsets,
 }: {
-  bounds: SceneBounds;
+  bounds: Bounds;
+  appState: AppState;
+  fit?: ViewportFit;
   canvasOffsets?: Offsets;
-  appState: Readonly<AppState>;
-  fit?: SetViewportOptions["fit"];
-  minZoom?: number;
-  maxZoom?: number;
-  steppedZoom?: boolean;
 }) => {
-  const [x1, y1, x2, y2] = bounds;
-  const centerX = (x1 + x2) / 2;
-  const centerY = (y1 + y2) / 2;
+  const [minX, minY, maxX, maxY] = bounds;
+  const contentWidth = Math.max(1, maxX - minX);
+  const contentHeight = Math.max(1, maxY - minY);
 
-  const canvasOffsetLeft = canvasOffsets?.left ?? 0;
-  const canvasOffsetTop = canvasOffsets?.top ?? 0;
-  const canvasOffsetRight = canvasOffsets?.right ?? 0;
-  const canvasOffsetBottom = canvasOffsets?.bottom ?? 0;
+  const offsetTop = canvasOffsets?.top ?? 0;
+  const offsetRight = canvasOffsets?.right ?? 0;
+  const offsetBottom = canvasOffsets?.bottom ?? 0;
+  const offsetLeft = canvasOffsets?.left ?? 0;
 
-  const effectiveCanvasWidth =
-    appState.width - canvasOffsetLeft - canvasOffsetRight;
-  const effectiveCanvasHeight =
-    appState.height - canvasOffsetTop - canvasOffsetBottom;
+  const availableWidth = Math.max(1, appState.width - offsetLeft - offsetRight);
+  const availableHeight = Math.max(1, appState.height - offsetTop - offsetBottom);
 
-  let adjustedZoomValue;
+  let nextZoomValue: number = appState.zoom.value;
 
-  if (fit === "none") {
-    // pan-only: keep the current zoom, just center the target
-    adjustedZoomValue = appState.zoom.value;
-  } else if (fit === "contain") {
-    const commonBoundsWidth = x2 - x1;
-    const commonBoundsHeight = y2 - y1;
-
-    adjustedZoomValue = Math.min(
-      effectiveCanvasWidth / commonBoundsWidth,
-      effectiveCanvasHeight / commonBoundsHeight,
+  if (fit === "contain") {
+    const rawZoom = Math.min(
+      availableWidth / contentWidth,
+      availableHeight / contentHeight,
     );
-  } else {
-    adjustedZoomValue = zoomValueToFitBoundsOnViewport(bounds, {
-      width: effectiveCanvasWidth,
-      height: effectiveCanvasHeight,
-    });
+    nextZoomValue = clamp(rawZoom, MIN_ZOOM, MAX_ZOOM);
+  } else if (fit === "scale-down") {
+    const rawZoom = Math.min(
+      availableWidth / contentWidth,
+      availableHeight / contentHeight,
+      1,
+    );
+    nextZoomValue = clamp(rawZoom, MIN_ZOOM, MAX_ZOOM);
   }
 
-  const targetZoomValue =
-    steppedZoom && fit !== "none"
-      ? roundToStep(adjustedZoomValue, ZOOM_STEP, "floor")
-      : adjustedZoomValue;
+  const nextZoom: AppState["zoom"] = {
+    value: getNormalizedZoom(nextZoomValue) as NormalizedZoomValue,
+  };
 
-  const newZoomValue = getNormalizedZoom(
-    clamp(targetZoomValue, minZoom, maxZoom),
-  );
+  const centerX = (minX + maxX) / 2;
+  const centerY = (minY + maxY) / 2;
 
-  const centerScroll = centerScrollOn({
-    scenePoint: { x: centerX, y: centerY },
-    viewportDimensions: {
-      width: appState.width,
-      height: appState.height,
-    },
-    offsets: canvasOffsets,
-    zoom: { value: newZoomValue },
-  });
+  const viewportCenterX = offsetLeft + availableWidth / 2;
+  const viewportCenterY = offsetTop + availableHeight / 2;
+
+  const scrollX = viewportCenterX / nextZoom.value - centerX;
+  const scrollY = viewportCenterY / nextZoom.value - centerY;
 
   return {
     appState: {
       ...appState,
-      scrollX: centerScroll.scrollX,
-      scrollY: centerScroll.scrollY,
-      zoom: { value: newZoomValue },
+      scrollX,
+      scrollY,
+      zoom: nextZoom,
+      shouldCacheIgnoreZoom: false,
     },
-    captureUpdate: CaptureUpdateAction.EVENTUALLY,
   };
 };
 
-/** Computes the viewport (scroll + zoom) that brings the target box into view,
- * based on the requested fit behavior. */
-export const getTargetViewport = (
-  state: AppState,
-  bounds: Bounds,
-  fit: SetViewportOptions["fit"] = "scale-down",
-  offsets?: Offsets,
-): Viewport => {
-  const { appState } = zoomToFitBounds({
-    bounds,
-    appState: state,
-    fit,
-    canvasOffsets: offsets,
-    steppedZoom: false,
-  });
-
-  return {
-    scrollX: appState.scrollX,
-    scrollY: appState.scrollY,
-    zoom: appState.zoom,
-  };
-};
-
-const getElementsFromId = (
-  id: string,
-  elementsMap: NonDeletedSceneElementsMap,
-) => {
-  const element = elementsMap.get(id);
-  if (element) {
-    return [element];
-  }
-
-  return getElementsInGroup(elementsMap, id);
-};
-
-export type ResolvedViewportTarget = {
-  /** null when the target couldn't be resolved (unknown id/link, or all
-   * supplied elements deleted) */
-  bounds: Bounds | null;
-  /** how the target was specified, so callers can react to unresolved
-   * targets themselves (e.g. toast on a broken element link) */
-  type: "element" | "area" | "link";
-};
-
-/** Resolves a `setViewport` target to a scene-coordinate box. */
-export const resolveViewportTarget = (
-  target: SetViewportOptions["target"],
-  elementsMap: NonDeletedSceneElementsMap,
-  appState: Pick<AppState, "width" | "height">,
-): ResolvedViewportTarget => {
-  if (typeof target === "string") {
-    const isLink = isElementLink(target);
-    const type = isLink ? ("link" as const) : ("element" as const);
-    const id = isLink ? parseElementLinkFromURL(target) : target;
-    const resolved = id ? getElementsFromId(id, elementsMap) : [];
-
-    if (!resolved.length) {
-      return { bounds: null, type };
-    }
-
-    return { bounds: getCommonBounds(resolved, elementsMap), type };
-  }
-
-  if (isBounds(target)) {
-    return { bounds: target, type: "area" };
-  }
-
-  if (isSetViewportRect(target) && !isExcalidrawElement(target)) {
-    const width = target.width ?? appState.width;
-    const height = target.height ?? appState.height;
-    return {
-      bounds: [target.x, target.y, target.x + width, target.y + height],
-      type: "area",
-    };
-  }
-
-  // widening to null values in case the host app doesn't have
-  // noUncheckedIndexedAccess enabled
-  const targetElements: (ExcalidrawElement | undefined | null)[] =
-    Array.isArray(target) ? target : [target];
-  const elements = targetElements.reduce<NonDeleted<ExcalidrawElement>[]>(
-    (acc, element) => {
-      if (element && !element.isDeleted) {
-        const sceneElement = elementsMap.get(element.id);
-        if (sceneElement) {
-          acc.push(sceneElement);
-        }
-      }
-      return acc;
-    },
-    [],
-  );
-
-  const hasNoElements = !elements.length;
-  if (elements.length !== targetElements.length || hasNoElements) {
-    console.warn(
-      "supplied element target(s) for setViewport contain deleted or non-existent elements which have been filtered out",
-    );
-  }
-
-  if (hasNoElements) {
-    return { bounds: null, type: "element" };
-  }
-
-  return { bounds: getCommonBounds(elements, elementsMap), type: "element" };
-};
-
-/** Computes the viewport patch for landing on `bounds`: the target
- * scroll/zoom, plus the scroll lock to install — or `scrollConstraints: null`
- * to clear a previous lock when none is requested. */
 export const getConstrainedTargetViewport = (
   appState: AppState,
   bounds: Bounds,
-  // NOTE offsets must be resolved (see `App.resolveViewportOffsets`)
-  {
-    fit,
-    offsets,
-    lock,
-  }: Pick<SetViewportOptions, "fit" | "lock"> & { offsets?: Offsets },
-): Viewport & { scrollConstraints: ScrollConstraints | null } => {
-  const viewport = getTargetViewport(appState, bounds, fit, offsets);
+  opts?: {
+    fit?: ViewportFit;
+    offsets?: Offsets;
+    lock?: SetViewportOptions["lock"];
+  },
+): {
+  scrollX: number;
+  scrollY: number;
+  zoom: AppState["zoom"];
+  scrollConstraints: ScrollConstraints | null;
+} => {
+  const { appState: fitted } = zoomToFitBounds({
+    bounds,
+    appState,
+    fit: opts?.fit ?? "scale-down",
+    canvasOffsets: opts?.offsets,
+  });
 
-  if (!lock?.scroll && !lock?.zoom) {
-    return { ...viewport, scrollConstraints: null };
+  let scrollConstraints: ScrollConstraints | null = null;
+  if (opts?.lock) {
+    const [minX, minY, maxX, maxY] = bounds;
+    const lockConfig = typeof opts.lock === "object" ? opts.lock : {};
+    scrollConstraints = {
+      x: minX,
+      y: minY,
+      width: Math.max(1, maxX - minX),
+      height: Math.max(1, maxY - minY),
+      zoom: fitted.zoom.value,
+      lockZoom: lockConfig.zoom ?? true,
+      overscroll: lockConfig.overscroll ?? DEFAULT_OVERSCROLL,
+    };
   }
 
-  const [x1, y1, x2, y2] = bounds;
-  const scrollConstraints: ScrollConstraints = {
-    x: x1,
-    y: y1,
-    width: x2 - x1,
-    height: y2 - y1,
-    lockScroll: !!lock.scroll,
-    lockZoom: !!lock.zoom,
-    zoom: viewport.zoom.value,
-    overscroll: resolveOverscroll(lock.overscroll),
-    offsets,
-  };
-
   return {
-    ...constrainScrollState({ ...appState, ...viewport, scrollConstraints }),
+    scrollX: fitted.scrollX,
+    scrollY: fitted.scrollY,
+    zoom: fitted.zoom,
     scrollConstraints,
   };
 };
 
-/**
- * Interpolates the viewport from `from` to `target` at the (already-eased)
- * blend amount `factor` (0 = `from`, 1 = `target`).
- *
- * Zoom is interpolated geometrically (so it feels uniform), but the pan can't
- * simply lerp alongside it: pairing a geometric zoom with a linear scroll (or
- * a linearly-tweened focal point) makes scene points swoop along curved,
- * non-monotone screen paths once the zoom ratio exceeds ~e (the destination
- * visibly drifts away before converging). Instead we interpolate the view
- * transform affinely — a scene point maps to screen as
- * `(scenePt + scroll) * zoom`, and requiring every point to travel a straight
- * screen line forces `zoom` to be a convex blend `(1-m)*z0 + m*z1` with
- * `scroll * zoom` lerped by that same weight. Deriving `m` from the geometric
- * zoom keeps its pacing while making all screen trajectories straight and
- * monotone.
- */
-export const interpolateViewport = ({
-  from,
-  target,
-  factor,
-}: {
-  from: Viewport;
-  target: Viewport;
-  factor: number;
-}): Viewport => {
-  if (factor >= 1) {
-    // land bit-exactly on the target (`z0 * (z1/z0)^1` can be off by an ulp)
-    return { ...target };
+export const constrainScrollState = (
+  appState: Pick<
+    AppState,
+    "scrollX" | "scrollY" | "zoom" | "width" | "height" | "scrollConstraints"
+  >,
+  overscroll = 0,
+): {
+  scrollX: number;
+  scrollY: number;
+  zoom: AppState["zoom"];
+} => {
+  const constraints = appState.scrollConstraints;
+  if (!constraints) {
+    return {
+      scrollX: appState.scrollX,
+      scrollY: appState.scrollY,
+      zoom: appState.zoom,
+    };
   }
 
-  const zoom = (from.zoom.value *
-    Math.pow(
-      target.zoom.value / from.zoom.value,
-      factor,
-    )) as NormalizedZoomValue;
+  const nextZoomValue = constraints.lockZoom
+    ? Math.max(appState.zoom.value, constraints.zoom)
+    : appState.zoom.value;
+  const nextZoom =
+    nextZoomValue === appState.zoom.value
+      ? appState.zoom
+      : { value: getNormalizedZoom(nextZoomValue) as NormalizedZoomValue };
 
-  // pan blend weight derived from the zoom blend (0/0 for pure pans, hence
-  // the `factor` fallback; near-equal zooms are fine — the ratio limits to
-  // `factor` smoothly)
-  const m =
-    target.zoom.value === from.zoom.value
-      ? factor
-      : (zoom - from.zoom.value) / (target.zoom.value - from.zoom.value);
+  const z = nextZoom.value;
+  const sceneOverscroll = overscroll / z;
+  const viewportWidthInScene = appState.width / z;
+  const viewportHeightInScene = appState.height / z;
+
+  const boxLeft = constraints.x;
+  const boxTop = constraints.y;
+  const boxRight = constraints.x + constraints.width;
+  const boxBottom = constraints.y + constraints.height;
+
+  // Center if viewport is larger than box, otherwise clamp edges inside box
+  let minScrollX: number;
+  let maxScrollX: number;
+  if (viewportWidthInScene >= constraints.width) {
+    const centeredX =
+      viewportWidthInScene / 2 - (boxLeft + constraints.width / 2);
+    minScrollX = centeredX - sceneOverscroll;
+    maxScrollX = centeredX + sceneOverscroll;
+  } else {
+    minScrollX = viewportWidthInScene - boxRight - sceneOverscroll;
+    maxScrollX = -boxLeft + sceneOverscroll;
+  }
+
+  let minScrollY: number;
+  let maxScrollY: number;
+  if (viewportHeightInScene >= constraints.height) {
+    const centeredY =
+      viewportHeightInScene / 2 - (boxTop + constraints.height / 2);
+    minScrollY = centeredY - sceneOverscroll;
+    maxScrollY = centeredY + sceneOverscroll;
+  } else {
+    minScrollY = viewportHeightInScene - boxBottom - sceneOverscroll;
+    maxScrollY = -boxTop + sceneOverscroll;
+  }
 
   return {
-    scrollX:
-      ((1 - m) * from.scrollX * from.zoom.value +
-        m * target.scrollX * target.zoom.value) /
-      zoom,
-    scrollY:
-      ((1 - m) * from.scrollY * from.zoom.value +
-        m * target.scrollY * target.zoom.value) /
-      zoom,
-    zoom: { value: zoom },
+    scrollX: clamp(appState.scrollX, minScrollX, maxScrollX),
+    scrollY: clamp(appState.scrollY, minScrollY, maxScrollY),
+    zoom: nextZoom,
   };
 };
 
-/** Eases the viewport from its current position to `target` over `duration`,
- * driving the transition through the shared AnimationController so it doesn't
- * slow down other processes. */
-const animateToViewport = (
-  from: Viewport,
-  target: Viewport,
-  duration: number,
-  onFrame: (
-    state: Pick<
-      AppState,
-      "scrollX" | "scrollY" | "zoom" | "shouldCacheIgnoreZoom"
-    >,
+export const isViewportOverscrolled = (
+  appState: Pick<
+    AppState,
+    "scrollX" | "scrollY" | "zoom" | "width" | "height" | "scrollConstraints"
+  >,
+): boolean => {
+  if (!appState.scrollConstraints) {
+    return false;
+  }
+  const clamped = constrainScrollState(appState, 0);
+  return (
+    Math.abs(clamped.scrollX - appState.scrollX) > 0.5 ||
+    Math.abs(clamped.scrollY - appState.scrollY) > 0.5 ||
+    Math.abs(clamped.zoom.value - appState.zoom.value) > 0.001
+  );
+};
+
+export const animateToConstraints = (
+  appState: AppState,
+  setState: (
+    update: Partial<Pick<AppState, "scrollX" | "scrollY" | "zoom" | "shouldCacheIgnoreZoom">>,
   ) => void,
-  onComplete?: () => void,
 ) => {
+  if (!appState.scrollConstraints || !isViewportOverscrolled(appState)) {
+    return;
+  }
+
+  const target = constrainScrollState(appState, 0);
+  const startScrollX = appState.scrollX;
+  const startScrollY = appState.scrollY;
+  const startZoom = appState.zoom.value;
+
+  AnimationController.cancel(SCROLL_TO_CONTENT_ANIMATION_KEY);
   AnimationController.start<{ elapsed: number }>(
     SCROLL_TO_CONTENT_ANIMATION_KEY,
     ({ deltaTime, state }) => {
       const elapsed = (state?.elapsed ?? 0) + deltaTime;
-      const progress = Math.min(elapsed / duration, 1);
-      const factor = easeOut(clamp(progress, 0, 1));
+      const progress = Math.min(1, elapsed / SNAP_BACK_ANIMATION_DURATION);
+      const t = easeOut(progress);
 
-      onFrame({
-        ...interpolateViewport({ from, target, factor }),
-        shouldCacheIgnoreZoom: progress < 1, // ignore zoom caching while animating
+      setState({
+        scrollX: startScrollX + (target.scrollX - startScrollX) * t,
+        scrollY: startScrollY + (target.scrollY - startScrollY) * t,
+        zoom: {
+          value: getNormalizedZoom(
+            startZoom + (target.zoom.value - startZoom) * t,
+          ) as NormalizedZoomValue,
+        },
+        shouldCacheIgnoreZoom: progress < 1,
       });
 
-      if (progress < 1) {
-        return { elapsed };
+      if (progress >= 1) {
+        return null;
       }
-
-      onComplete?.();
-
-      return null;
+      return { elapsed };
     },
   );
 };
 
-const doBoundsExceedViewport = (appState: AppState, bounds: Bounds) => {
-  const [x1, y1, x2, y2] = bounds;
-  return (
-    (x2 - x1) * appState.zoom.value > appState.width ||
-    (y2 - y1) * appState.zoom.value > appState.height
-  );
-};
-
-export const getClosestElementBounds = (
-  elements: readonly ExcalidrawElement[],
-  from: { x: number; y: number },
-): Bounds => {
-  if (!elements.length) {
-    return [0, 0, 0, 0];
-  }
-
-  let minDistance = Infinity;
-  let closestElement = elements[0];
-  const elementsMap = arrayToMap(elements);
-  elements.forEach((element) => {
-    const [x1, y1, x2, y2] = getElementBounds(element, elementsMap);
-    const distance = pointDistance(
-      pointFrom((x1 + x2) / 2, (y1 + y2) / 2),
-      pointFrom(from.x, from.y),
-    );
-
-    if (distance < minDistance) {
-      minDistance = distance;
-      closestElement = element;
-    }
+export const setViewportToBounds = (
+  appState: AppState,
+  bounds: Bounds,
+  opts: {
+    fit?: ViewportFit;
+    animation?: boolean | { duration?: number };
+    offsets?: Offsets;
+  },
+  setState: (
+    update: Partial<
+      Pick<AppState, "scrollX" | "scrollY" | "zoom" | "shouldCacheIgnoreZoom">
+    >,
+  ) => void,
+  onDone?: () => void,
+) => {
+  const { appState: target } = zoomToFitBounds({
+    bounds,
+    appState,
+    fit: opts.fit ?? "scale-down",
+    canvasOffsets: opts.offsets,
   });
 
-  return getElementBounds(closestElement, elementsMap);
-};
+  AnimationController.cancel(SCROLL_TO_CONTENT_ANIMATION_KEY);
 
-export const centerScrollOn = ({
-  scenePoint,
-  viewportDimensions,
-  zoom,
-  offsets,
-}: {
-  scenePoint: PointerCoords;
-  viewportDimensions: { height: number; width: number };
-  zoom: Zoom;
-  offsets?: Offsets;
-}) => {
-  let scrollX =
-    (viewportDimensions.width - (offsets?.right ?? 0)) / 2 / zoom.value -
-    scenePoint.x;
+  const shouldAnimate = opts.animation !== false && !!opts.animation;
+  const duration =
+    typeof opts.animation === "object"
+      ? opts.animation.duration ?? DEFAULT_SCROLL_ANIMATION_DURATION
+      : DEFAULT_SCROLL_ANIMATION_DURATION;
 
-  scrollX += (offsets?.left ?? 0) / 2 / zoom.value;
+  if (!shouldAnimate || duration <= 0) {
+    setState({
+      scrollX: target.scrollX,
+      scrollY: target.scrollY,
+      zoom: target.zoom,
+      shouldCacheIgnoreZoom: false,
+    });
+    onDone?.();
+    return;
+  }
 
-  let scrollY =
-    (viewportDimensions.height - (offsets?.bottom ?? 0)) / 2 / zoom.value -
-    scenePoint.y;
+  const startScrollX = appState.scrollX;
+  const startScrollY = appState.scrollY;
+  const startZoom = appState.zoom.value;
+  const targetScrollX = target.scrollX;
+  const targetScrollY = target.scrollY;
+  const targetZoom = target.zoom.value;
 
-  scrollY += (offsets?.top ?? 0) / 2 / zoom.value;
+  AnimationController.start<{ elapsed: number }>(
+    SCROLL_TO_CONTENT_ANIMATION_KEY,
+    ({ deltaTime, state }) => {
+      const elapsed = (state?.elapsed ?? 0) + deltaTime;
+      const progress = Math.min(1, elapsed / duration);
+      const eased = easeOut(progress);
 
-  return {
-    scrollX,
-    scrollY,
-  };
+      setState({
+        scrollX: startScrollX + (targetScrollX - startScrollX) * eased,
+        scrollY: startScrollY + (targetScrollY - startScrollY) * eased,
+        zoom: {
+          value: getNormalizedZoom(
+            startZoom + (targetZoom - startZoom) * eased,
+          ) as NormalizedZoomValue,
+        },
+        shouldCacheIgnoreZoom: progress < 1,
+      });
+
+      if (progress >= 1) {
+        onDone?.();
+        return null;
+      }
+
+      return { elapsed };
+    },
+  );
 };
 
 export const getScrollToContentState = (
   elements: readonly ExcalidrawElement[],
   appState: AppState,
-): { scrollX: number; scrollY: number } => {
-  elements = getVisibleElements(elements);
-
-  if (!elements.length) {
+) => {
+  const nonDeleted = getNonDeletedElements(elements);
+  if (!nonDeleted.length) {
     return {
-      scrollX: 0,
-      scrollY: 0,
+      scrollX: appState.scrollX,
+      scrollY: appState.scrollY,
+      zoom: appState.zoom,
     };
   }
-  let [x1, y1, x2, y2] = getCommonBounds(elements);
-
-  if (doBoundsExceedViewport(appState, [x1, y1, x2, y2])) {
-    [x1, y1, x2, y2] = getClosestElementBounds(
-      elements,
-      viewportCoordsToSceneCoords(
-        {
-          clientX: appState.offsetLeft + appState.width / 2,
-          clientY: appState.offsetTop + appState.height / 2,
-        },
-        appState,
-      ),
-    );
-  }
-
-  const centerX = (x1 + x2) / 2;
-  const centerY = (y1 + y2) / 2;
-
-  return centerScrollOn({
-    scenePoint: { x: centerX, y: centerY },
-    viewportDimensions: { width: appState.width, height: appState.height },
-    zoom: appState.zoom,
+  const bounds = getCommonBounds(nonDeleted);
+  const { appState: nextAppState } = zoomToFitBounds({
+    bounds,
+    appState,
+    fit: "scale-down",
   });
+  return {
+    scrollX: nextAppState.scrollX,
+    scrollY: nextAppState.scrollY,
+    zoom: nextAppState.zoom,
+  };
 };

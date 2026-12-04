@@ -1,5 +1,5 @@
 {
-  "name": "parvezdraw-app",
+  "name": "excalidraw-app",
   "version": "1.0.0",
   "private": true,
   "homepage": ".",
@@ -35,15 +35,14 @@
   },
   "prettier": "@excalidraw/prettier-config",
   "scripts": {
-    "build-node": "node ./scripts/build-node.js",
+    "dev": "vite --host 0.0.0.0 --port 3000 #",
     "build:app:docker": "cross-env VITE_APP_DISABLE_SENTRY=true vite build",
-    "build:app": "cross-env VITE_APP_GIT_SHA=$VERCEL_GIT_COMMIT_SHA vite build",
-    "build:version": "node ../scripts/build-version.js",
-    "build": "yarn build:app && yarn build:version",
-    "start": "yarn && vite",
-    "start:production": "yarn build && yarn serve",
-    "serve": "npx http-server build -a localhost -p 5001 -o",
-    "build:preview": "yarn build && vite preview --port 5000"
+    "build:app": "vite build",
+    "build": "vite build",
+    "start": "npm run dev",
+    "start:production": "npm run build && npm run serve",
+    "serve": "npx http-server build -a 0.0.0.0 -p 3000",
+    "build:preview": "npm run build && vite preview --host 0.0.0.0 --port 3000"
   },
   "devDependencies": {
     "vite-plugin-sitemap": "0.7.1"

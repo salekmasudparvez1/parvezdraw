@@ -1,88 +1,67 @@
-import { DEFAULT_TRANSFORM_HANDLE_SPACING } from "@prof/common";
+import { DEFAULT_COLLISION_THRESHOLD, type EditorInterface } from "@prof/common";
 import {
+  distanceToLineSegment,
+  lineSegment,
   pointFrom,
   pointRotateRads,
   type GlobalPoint,
-  type Radians,
 } from "@prof/math";
-
-import type { EditorInterface } from "@prof/common";
 
 import type { ExcalidrawTextElement } from "@prof/element/types";
 
-const TEXT_AUTO_RESIZE_HANDLE_GAP = 12;
-const TEXT_AUTO_RESIZE_HANDLE_LENGTH = 16;
-const TEXT_AUTO_RESIZE_HANDLE_HITBOX_WIDTH = 10;
-const TEXT_AUTO_RESIZE_HANDLE_HITBOX_HEIGHT =
-  TEXT_AUTO_RESIZE_HANDLE_LENGTH + 2;
-const MAX_HANDLE_HEIGHT_RATIO = 0.8;
+const TEXT_BOX_PADDING = 4;
+const AUTO_RESIZE_HANDLE_MIN_LENGTH = 10;
+const AUTO_RESIZE_HANDLE_MARGIN = 6;
 
-export const getTextBoxPadding = (zoomValue: number) =>
-  (DEFAULT_TRANSFORM_HANDLE_SPACING * 2) / zoomValue;
+export const getTextBoxPadding = (zoomValue: number): number => {
+  return TEXT_BOX_PADDING / zoomValue;
+};
 
 export const getTextAutoResizeHandle = (
-  textElement: ExcalidrawTextElement,
+  text: ExcalidrawTextElement,
   zoomValue: number,
   formFactor: EditorInterface["formFactor"],
-) => {
-  if (
-    formFactor !== "desktop" ||
-    TEXT_AUTO_RESIZE_HANDLE_LENGTH >
-      textElement.height * zoomValue * MAX_HANDLE_HEIGHT_RATIO
-  ) {
+): { start: GlobalPoint; end: GlobalPoint } | null => {
+  if (formFactor === "phone" || text.autoResize) {
     return null;
   }
 
   const padding = getTextBoxPadding(zoomValue);
-  const gap = TEXT_AUTO_RESIZE_HANDLE_GAP / zoomValue;
-  const length = TEXT_AUTO_RESIZE_HANDLE_LENGTH / zoomValue;
-  const center = pointFrom(
-    textElement.x + textElement.width / 2,
-    textElement.y + textElement.height / 2,
-  );
-  const handleCenter = pointRotateRads(
-    pointFrom(center[0] + textElement.width / 2 + padding + gap, center[1]),
-    center,
-    textElement.angle,
+  const handleLength = Math.max(
+    AUTO_RESIZE_HANDLE_MIN_LENGTH / zoomValue,
+    Math.min(text.height * 0.5, 24 / zoomValue),
   );
 
+  const cx = text.x + text.width / 2;
+  const cy = text.y + text.height / 2;
+  const center = pointFrom<GlobalPoint>(cx, cy);
+  const handleX = text.x + text.width + padding + AUTO_RESIZE_HANDLE_MARGIN / zoomValue;
+
+  const rawStart = pointFrom<GlobalPoint>(handleX, cy - handleLength / 2);
+  const rawEnd = pointFrom<GlobalPoint>(handleX, cy + handleLength / 2);
+
   return {
-    center: handleCenter,
-    start: pointRotateRads(
-      pointFrom(handleCenter[0], handleCenter[1] - length / 2),
-      handleCenter,
-      textElement.angle,
-    ) as GlobalPoint,
-    end: pointRotateRads(
-      pointFrom(handleCenter[0], handleCenter[1] + length / 2),
-      handleCenter,
-      textElement.angle,
-    ) as GlobalPoint,
-    hitboxWidth: TEXT_AUTO_RESIZE_HANDLE_HITBOX_WIDTH / zoomValue,
-    hitboxHeight: TEXT_AUTO_RESIZE_HANDLE_HITBOX_HEIGHT / zoomValue,
+    start: pointRotateRads(rawStart, center, text.angle),
+    end: pointRotateRads(rawEnd, center, text.angle),
   };
 };
 
 export const isPointHittingTextAutoResizeHandle = (
   point: Readonly<{ x: number; y: number }>,
-  textElement: ExcalidrawTextElement,
+  text: ExcalidrawTextElement,
   zoomValue: number,
   formFactor: EditorInterface["formFactor"],
-) => {
-  const handle = getTextAutoResizeHandle(textElement, zoomValue, formFactor);
-
+): boolean => {
+  const handle = getTextAutoResizeHandle(text, zoomValue, formFactor);
   if (!handle) {
     return false;
   }
 
-  const unrotatedPoint = pointRotateRads(
-    pointFrom(point.x, point.y),
-    handle.center,
-    -textElement.angle as Radians,
+  const threshold = DEFAULT_COLLISION_THRESHOLD / zoomValue;
+  const distance = distanceToLineSegment(
+    pointFrom<GlobalPoint>(point.x, point.y),
+    lineSegment(handle.start, handle.end),
   );
 
-  return (
-    Math.abs(unrotatedPoint[0] - handle.center[0]) <= handle.hitboxWidth / 2 &&
-    Math.abs(unrotatedPoint[1] - handle.center[1]) <= handle.hitboxHeight / 2
-  );
+  return distance <= threshold;
 };

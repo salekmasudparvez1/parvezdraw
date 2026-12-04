@@ -1,40 +1,6 @@
-<svg width="204" height="192" viewBox="0 0 204 192" xmlns="http://www.w3.org/2000/svg">
-    <!-- Cyan outer ring -->
-    <circle cx="102" cy="96" r="94" fill="#2FC4EA" />
-
-    <!-- Black circular background -->
-    <circle cx="102" cy="96" r="86" fill="#000000" />
-
-    <!-- Fountain pen nib -->
-    <path d="
-      M69 35
-      L133 35
-      L155 92
-
-      C145 102 136 112 128 127
-      C121 140 118 153 116 167
-
-      L105 167
-      L105 101
-
-      C111 99 120 94 120 84
-      C120 73 112 64 102 64
-      C92 64 84 73 84 84
-      C84 94 93 99 99 101
-
-      L99 167
-      L87 167
-
-      C84 153 81 140 75 127
-      C68 112 59 102 48 92
-
-      L69 35
-      Z
-    " fill="#FFFFFF" />
-
-    <!-- Ink hole -->
-    <circle cx="102" cy="84" r="19" fill="#000000" />
-
-    <!-- Nib center slit -->
-    <path d="M102 102V166" stroke="#000000" stroke-width="6" stroke-linecap="round" />
+<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#0078D4" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+  <path d="M12 19l7-7 3 3-7 7-3-3z"/>
+  <path d="M18 13l-1.5-7.5L2 2l3.5 14.5L13 18l5-5z"/>
+  <path d="M2 2l7.586 7.586"/>
+  <circle cx="11" cy="11" r="2" fill="#FF9500" stroke="#FF9500"/>
 </svg>

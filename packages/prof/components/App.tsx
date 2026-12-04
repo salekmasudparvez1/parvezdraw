@@ -4154,9 +4154,8 @@ class App extends React.Component<AppProps, AppState> {
       // only create text if the second tap is within the threshold of the first tap
       // this prevents accidental text creation during dragging/selection
       if (distance <= DOUBLE_TAP_POSITION_THRESHOLD) {
-        // end lasso trail and deselect elements just in case
+        // end lasso trail without clearing selection so double-tap hits existing elements cleanly
         this.lassoTrail.endPath();
-        this.deselectElements();
 
         this.handleCanvasDoubleClick({
           clientX: touch.clientX,
@@ -7062,17 +7061,54 @@ class App extends React.Component<AppProps, AppState> {
     if (this.state.multiElement) {
       return;
     }
-    // we should only be able to double click when mode is selection
-    if (this.state.activeTool.type !== this.state.preferredSelectionTool.type) {
-      return;
-    }
-
-    const selectedElements = this.scene.getSelectedElements(this.state);
-
     let { x: sceneX, y: sceneY } = viewportCoordsToSceneCoords(
       event,
       this.state,
     );
+
+    if (this.state.activeTool.type !== this.state.preferredSelectionTool.type) {
+      const hitText = this.getTextElementAtPosition(sceneX, sceneY);
+      const hitContainer = this.getTextBindableContainerAtPosition(
+        sceneX,
+        sceneY,
+      );
+      if (!hitText && !hitContainer && this.state.activeTool.type !== "text") {
+        return;
+      }
+      if (hitText || hitContainer) {
+        const target = hitText || hitContainer;
+        this.setActiveTool({ type: this.state.preferredSelectionTool.type });
+        if (target) {
+          this.setState({
+            selectedElementIds: makeNextSelectedElementIds(
+              { [target.id]: true },
+              this.state,
+            ),
+          });
+        }
+        this.startTextEditing({
+          sceneX: hitContainer
+            ? getContainerCenter(
+                hitContainer,
+                this.state,
+                this.scene.getNonDeletedElementsMap(),
+              ).x
+            : sceneX,
+          sceneY: hitContainer
+            ? getContainerCenter(
+                hitContainer,
+                this.state,
+                this.scene.getNonDeletedElementsMap(),
+              ).y
+            : sceneY,
+          insertAtParentCenter: !event.altKey,
+          container: hitContainer,
+        });
+        return;
+      }
+    }
+
+    const selectedElements = this.scene.getSelectedElements(this.state);
 
     if (selectedElements.length === 1 && isLinearElement(selectedElements[0])) {
       const selectedLinearElement: ExcalidrawLinearElement =

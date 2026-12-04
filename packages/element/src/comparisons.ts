@@ -17,6 +17,8 @@ export const hasStrokeColor = (type: ElementOrToolType) =>
   type === "arrow" ||
   type === "line" ||
   type === "text" ||
+  type === "frame" ||
+  type === "magicframe" ||
   type === "embeddable";
 
 export const hasStrokeWidth = (type: ElementOrToolType) =>
@@ -27,7 +29,10 @@ export const hasStrokeWidth = (type: ElementOrToolType) =>
   type === "diamond" ||
   type === "freedraw" ||
   type === "arrow" ||
-  type === "line";
+  type === "line" ||
+  type === "text" ||
+  type === "frame" ||
+  type === "magicframe";
 
 export const hasStrokeStyle = (type: ElementOrToolType) =>
   type === "rectangle" ||
@@ -35,8 +40,12 @@ export const hasStrokeStyle = (type: ElementOrToolType) =>
   type === "embeddable" ||
   type === "ellipse" ||
   type === "diamond" ||
+  type === "freedraw" ||
   type === "arrow" ||
-  type === "line";
+  type === "line" ||
+  type === "text" ||
+  type === "frame" ||
+  type === "magicframe";
 
 export const hasFreedrawMode = (type: ElementOrToolType) => type === "freedraw";
 
