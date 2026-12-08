@@ -2,47 +2,73 @@ import type React from "react";
 import type { RoughCanvas } from "roughjs/bin/canvas";
 
 import type {
-  Bounds,
-  EditorInterface,
-  StrokeWidthKey,
   UserIdleState,
-  ValueOf,
+  TOOL_TYPE,
+  EXPORT_IMAGE_TYPES,
+  IMAGE_MIME_TYPES,
+  MIME_TYPES,
+  EditorInterface,
+  Bounds,
+  StrokeWidthKey,
 } from "@prof/common";
-import type { Merge, ValueOf as UtilityValueOf } from "@prof/common/utility-types";
+import type { AppEventBus, EventSubscriptionHandler } from "@prof/common/appEventBus";
+import type { LocalPoint, Radians } from "@prof/math";
+import type { ValueOf } from "@prof/common/utility-types";
+
 import type {
   Arrowhead,
+  ChartElements,
+  ElementsMap,
   ExcalidrawBindableElement,
   ExcalidrawElement,
   ExcalidrawElementType,
   ExcalidrawFrameLikeElement,
+  ExcalidrawIframeElement,
   ExcalidrawIframeLikeElement,
   ExcalidrawLinearElement,
-  ExcalidrawNonSelectionElement,
   ExcalidrawTextElement,
   FileId,
   FontFamilyValues,
+  GroupId,
   NonDeleted,
   NonDeletedExcalidrawElement,
+  NonDeletedSceneElementsMap,
+  OrderedExcalidrawElement,
+  SceneElementsMap,
   StrokeRoundness,
   StrokeVariability,
+  TextAlign,
+  Theme,
+  VerticalAlign,
 } from "@prof/element/types";
-import type { Scene } from "@prof/element";
-import type { LocalPoint } from "@prof/math";
-import type { MaybeTransformHandleType } from "@prof/element";
+import type {
+  ApplyToOptions,
+  CaptureUpdateActionType,
+  ElementUpdate,
+  Mutable,
+  Scene,
+  Store,
+  StoreDelta,
+  StoreIncrement,
+} from "@prof/element";
 
 import type { Action, ActionResult } from "./actions/types";
 import type { ActionManager } from "./actions/manager";
-import type { OnStateChange } from "./components/AppStateObserver";
-import type { AppFlowchart } from "./components/App.flowchart";
+import type { Spreadsheet } from "./charts";
+import type { ClipboardData } from "./clipboard";
 import type { ContextMenuItems } from "./components/ContextMenu";
-import type { ToolbarToolType } from "./components/Tools";
-import type { Language } from "./i18n";
+import type { OnStateChange } from "./components/AppStateObserver";
+import type { MagicGenerationData } from "./components/MagicButton";
+import type { ImportedDataState, LibraryPersistedData } from "./data/types";
 import type Library from "./data/library";
 import type { Fonts } from "./fonts";
+import type { History } from "./history";
+import type { Language } from "./i18n";
 import type { Renderer } from "./scene/Renderer";
+import type { ExportType, ScrollBars } from "./scene/types";
+import type { SnapLine } from "./snapping";
 import type { SetViewportOptions } from "./viewport";
-import type { ExportType } from "./scene/types";
-import type { LinearElementEditor } from "@prof/element";
+import type { AppFlowchart } from "./components/App.flowchart";
 
 export type Primitive =
   | string
@@ -58,117 +84,7 @@ export type JSONValue =
   | JSONValue[]
   | { [key: string]: JSONValue };
 
-export type DataURL = string & { _brand: "DataURL" };
 export type SocketId = string & { _brand: "SocketId" };
-export type NormalizedZoomValue = number & { _brand: "normalizedZoom" };
-
-export type Zoom = Readonly<{
-  value: NormalizedZoomValue;
-}>;
-
-export type PointerCoords = Readonly<{
-  x: number;
-  y: number;
-}>;
-
-export type Gesture = {
-  pointers: Map<number, PointerCoords>;
-  lastCenter: { x: number; y: number } | null;
-  initialDistance: number | null;
-  initialScale: number | null;
-};
-
-export declare class GestureEvent extends UIEvent {
-  readonly rotation: number;
-  readonly scale: number;
-}
-
-export type UnsubscribeCallback = () => void;
-
-export type KeyboardModifiersObject = {
-  ctrlKey: boolean;
-  shiftKey: boolean;
-  altKey: boolean;
-  metaKey: boolean;
-};
-
-export type ToolType =
-  | "selection"
-  | "lasso"
-  | "rectangle"
-  | "diamond"
-  | "ellipse"
-  | "arrow"
-  | "line"
-  | "freedraw"
-  | "text"
-  | "image"
-  | "eraser"
-  | "hand"
-  | "frame"
-  | "magicframe"
-  | "embeddable"
-  | "laser";
-
-export type ElementOrToolType = ExcalidrawElementType | ToolType | "custom";
-
-export type ActiveTool =
-  | {
-      type: ToolType;
-      customType: null;
-      locked: boolean;
-      fromSelection?: boolean;
-      lastActiveTool: ActiveTool | null;
-    }
-  | {
-      type: "custom";
-      customType: string;
-      locked: boolean;
-      fromSelection?: boolean;
-      lastActiveTool: ActiveTool | null;
-    };
-
-export type SidebarName = string;
-export type SidebarTabName = string;
-
-export type OpenSidebarState = {
-  name: SidebarName;
-  tab?: SidebarTabName;
-} | null;
-
-export type BinaryFileData = {
-  mimeType: string;
-  id: FileId;
-  dataURL: DataURL;
-  created: number;
-  lastRetrieved?: number;
-};
-
-export type BinaryFiles = Record<ExcalidrawElement["id"], BinaryFileData>;
-
-export interface LibraryItem {
-  id: string;
-  status: "published" | "unpublished";
-  elements: readonly NonDeleted<ExcalidrawElement>[];
-  name?: string;
-  created: number;
-  error?: string;
-}
-
-export type LibraryItems = readonly LibraryItem[];
-
-export type LibraryItems_anyType =
-  | LibraryItems
-  | readonly NonDeleted<ExcalidrawElement>[]
-  | readonly (readonly NonDeleted<ExcalidrawElement>[])[];
-
-export type CollaboratorPointer = {
-  x: number;
-  y: number;
-  tool?: "pointer" | "laser";
-  renderCursor?: boolean;
-  laserColor?: string;
-};
 
 export type Collaborator = Readonly<{
   pointer?: CollaboratorPointer;
@@ -189,31 +105,81 @@ export type Collaborator = Readonly<{
   isMuted?: boolean;
 }>;
 
+export type CollaboratorPointer = {
+  x: number;
+  y: number;
+  tool: "pointer" | "laser";
+  laserColor?: string;
+};
+
+export type DataURL = string & { _brand: "DataURL" };
+
+export type BinaryFileData = {
+  mimeType:
+    | ValueOf<typeof IMAGE_MIME_TYPES>
+    | typeof MIME_TYPES.binary;
+  id: FileId;
+  dataURL: DataURL;
+  created: number;
+  lastRetrieved?: number;
+  version?: number;
+};
+
+export type BinaryFiles = Record<ExcalidrawElement["id"], BinaryFileData>;
+
+export type ToolType = keyof typeof TOOL_TYPE;
+
+export type ElementOrToolType = ExcalidrawElementType | ToolType | "custom";
+
+export type ActiveTool =
+  | {
+      type: ToolType;
+      customType: null;
+      locked: boolean;
+      fromSelection?: boolean;
+      lastActiveTool?: ActiveTool | null;
+    }
+  | {
+      type: "custom";
+      customType: string;
+      locked: boolean;
+      fromSelection?: boolean;
+      lastActiveTool?: ActiveTool | null;
+    };
+
+export type NormalizedZoomValue = number & { _brand: "normalizedZoom" };
+
+export type Zoom = Readonly<{
+  value: NormalizedZoomValue;
+}>;
+
+export type PointerCoords = Readonly<{
+  x: number;
+  y: number;
+}>;
+
 export type NullableGridSize = number | null;
 
+export type BoxSelectionMode = "contain" | "overlap";
+
+export type SidebarName = string;
+export type SidebarTabName = string;
+
 export type Offsets = {
-  top: number;
-  right: number;
-  bottom: number;
-  left: number;
+  top?: number;
+  right?: number;
+  bottom?: number;
+  left?: number;
 };
 
-export type ViewportUIDock = "top" | "bottom" | "side";
 export type ViewportUIName = "stylesPanel" | "sidebar";
+export type ViewportUIDock = "top" | "bottom" | "side";
 
-export type ViewportOffsetsOptions = Partial<Offsets> & {
-  padding?: number;
-  paddingTop?: number;
-  paddingRight?: number;
-  paddingBottom?: number;
-  paddingLeft?: number;
-  reserve?: {
-    stylesPanel?: boolean;
-    sidebar?: boolean;
-  };
+export type ViewportOffsetsOptions = {
+  exclude?: ViewportUIName[];
 };
 
-export type ViewportOffsets = Partial<Offsets> & {
+export type ViewportOffsets = Offsets & {
   ui?: boolean | ViewportOffsetsOptions;
 };
 
@@ -223,21 +189,14 @@ export type ScrollConstraints = {
   width: number;
   height: number;
   zoom: NormalizedZoomValue;
-  lockZoom: boolean;
+  lockZoom?: boolean;
   overscroll: number;
 };
 
-export type SuggestedBinding = {
-  type: "element";
-  element: ExcalidrawBindableElement;
-  focusPoint: LocalPoint;
-};
-
 export type SearchMatch = {
-  id: string;
+  id: ExcalidrawElement["id"];
   focus: boolean;
   matchedLines: {
-    lineNumber: number;
     offsetX: number;
     offsetY: number;
     width: number;
@@ -251,94 +210,68 @@ export type FrameNameBounds = {
   y: number;
   width: number;
   height: number;
-  zoom: number;
-  versionNonce: number;
+  angle: Radians;
 };
 
-export type FrameNameBoundsCache = {
-  get: (frameElement: ExcalidrawElement) => FrameNameBounds | null;
-  _cache: Map<string, FrameNameBounds>;
-};
+export type FrameNameBoundsCache = Map<
+  ExcalidrawFrameLikeElement["id"],
+  FrameNameBounds & { zoom: NormalizedZoomValue }
+>;
 
 export type EmbedsValidationStatus = Map<
   ExcalidrawIframeLikeElement["id"],
   boolean
-> | null;
+>;
 
 export type ElementsPendingErasure = Set<ExcalidrawElement["id"]>;
+
 export type PendingExcalidrawElements = ExcalidrawElement[];
 
-export type SnapLine =
-  | {
-      type: "points";
-      points: readonly LocalPoint[];
-    }
-  | {
-      type: "gap";
-      direction: "horizontal" | "vertical";
-      gap: {
-        startBounds: Bounds;
-        endBounds: Bounds;
-        startSide: readonly [LocalPoint, LocalPoint];
-        endSide: readonly [LocalPoint, LocalPoint];
-        length: number;
-      };
-      points: readonly LocalPoint[];
-    };
-
-export type UserToFollow = {
-  socketId: SocketId;
-  username: string;
+export type GestureEvent = UIEvent & {
+  scale: number;
+  rotation: number;
 };
 
-export type OnUserFollowedPayload = {
-  userToFollow: UserToFollow;
-  action: "FOLLOW" | "UNFOLLOW";
+export type Gesture = {
+  pointers: Map<number, PointerCoords>;
+  lastCenter: { x: number; y: number } | null;
+  initialDistance: number | null;
+  initialScale: number | null;
 };
 
-export type ExcalidrawImperativeAPIEventMap = {
-  "editor:mount": () => void;
-  "editor:initialize": () => void;
-  "editor:unmount": () => void;
-};
+export interface KeyboardModifiersObject {
+  ctrlKey: boolean;
+  shiftKey: boolean;
+  altKey: boolean;
+  metaKey: boolean;
+}
 
-export type PointerDownState = Readonly<{
-  origin: { x: number; y: number };
-  originInGrid: { x: number; y: number };
-  withCmdOrCtrl: boolean;
-  scrollbars: ReturnType<typeof import("./scene/scrollbars").isOverScrollBars>;
-  lastCoords: { x: number; y: number };
-  originalElements: Map<string, NonDeletedExcalidrawElement>;
-  resize: {
-    handleType: MaybeTransformHandleType;
-    isResizing: boolean;
-    offset: { x: number; y: number };
-    arrowDirection: "origin" | "end";
-    center: { x: number; y: number };
-  };
-  hit: {
-    element: NonDeletedExcalidrawElement | null;
-    allHitElements: NonDeletedExcalidrawElement[];
-    wasAddedToSelection: boolean;
-    hasBeenDuplicated: boolean;
-    hasHitCommonBoundingBoxOfSelectedElements: boolean;
-  };
-  drag: {
-    hasOccurred: boolean;
-    offset: { x: number; y: number } | null;
-    origin: { x: number; y: number };
-    blockDragging: boolean;
-  };
-  eventListeners: {
-    onMove: ((event: PointerEvent) => void) | null;
-    onUp: ((event: PointerEvent) => void) | null;
-    onKeyUp: ((event: KeyboardEvent) => void) | null;
-    onKeyDown: ((event: KeyboardEvent) => void) | null;
-  };
-  boxSelection: {
-    hasOccurred: boolean;
-  };
-}>;
+export interface LibraryItem {
+  id: string;
+  status: "published" | "unpublished";
+  elements: readonly NonDeleted<ExcalidrawElement>[];
+  created: number;
+  name?: string;
+  error?: string;
+}
+
+export type LibraryItems = readonly LibraryItem[];
+
+export type LibraryItems_anyVersion = readonly (
+  | LibraryItem
+  | readonly NonDeleted<ExcalidrawElement>[]
+)[];
+
+export type LibraryItemsSource =
+  | ((
+      currentLibraryItems: LibraryItems,
+    ) =>
+      | Promise<LibraryItems_anyVersion | Blob>
+      | LibraryItems_anyVersion
+      | Blob)
+  | Promise<LibraryItems_anyVersion | Blob>
+  | LibraryItems_anyVersion
+  | Blob;
 
 export interface AppState {
   contextMenu: {
@@ -353,19 +286,10 @@ export interface AppState {
     element: NonDeletedExcalidrawElement;
     state: "hover" | "active";
   } | null;
-  newElement: NonDeleted<ExcalidrawNonSelectionElement> | null;
-  resizingElement: NonDeletedExcalidrawElement | null;
-  multiElement: NonDeleted<ExcalidrawLinearElement> | null;
-  selectionElement: NonDeletedExcalidrawElement | null;
-  isBindingEnabled: boolean;
-  bindingPreference: "enabled" | "disabled";
-  isMidpointSnappingEnabled: boolean;
-  startBoundElement: NonDeleted<ExcalidrawBindableElement> | null;
-  suggestedBinding: SuggestedBinding | null;
-  frameToHighlight: NonDeleted<ExcalidrawFrameLikeElement> | null;
-  editingFrame: string | null;
-  elementsToHighlight: NonDeletedExcalidrawElement[] | null;
+  draggingElement: NonDeletedExcalidrawElement | null;
+  newElement: NonDeletedExcalidrawElement | null;
   editingTextElement: NonDeletedExcalidrawElement | null;
+  editingGroupId: GroupId | null;
   editingLinearElement: any;
   activeTool: ActiveTool;
   preferredSelectionTool: {
@@ -388,7 +312,7 @@ export interface AppState {
   currentItemOpacity: number;
   currentItemFontFamily: FontFamilyValues;
   currentItemFontSize: number;
-  currentItemTextAlign: ExcalidrawTextElement["textAlign"];
+  currentItemTextAlign: TextAlign;
   currentItemStartArrowhead: Arrowhead | null;
   currentItemEndArrowhead: Arrowhead | null;
   currentHoveredFontFamily: FontFamilyValues | null;
@@ -406,196 +330,273 @@ export interface AppState {
   zoom: Zoom;
   openMenu: "canvas" | "shape" | null;
   openPopup:
-    | "canvasColorPicker"
     | "canvasBackground"
-    | "strokeColor"
-    | "backgroundColor"
-    | "compactStrokeStyles"
-    | "compactTextProperties"
-    | "compactOtherProperties"
-    | "compactArrowProperties"
+    | "elementBackground"
+    | "elementStroke"
+    | "fontFamily"
     | null;
-  openSidebar: OpenSidebarState;
+  openSidebar: { name: SidebarName; tab?: SidebarTabName } | null;
   openDialog:
-    | null
-    | { name: "imageExport" | "jsonExport" | "help" }
-    | {
-        name: "ttd";
-        tab: "text-to-diagram" | "mermaid";
-      }
-    | {
-        name: "commandPalette";
-      }
+    | { name: "imageExport" }
+    | { name: "jsonExport" }
+    | { name: "help" }
+    | { name: "ttd"; tab: "text-to-diagram" | "mermaid" }
+    | { name: "commandPalette" }
+    | { name: "settings" }
     | {
         name: "elementLinkSelector";
         sourceElementId: ExcalidrawElement["id"];
-      };
-  defaultSidebarDockedPreference: boolean;
-  lastPointerDownWith: string;
+      }
+    | {
+        name: "charts";
+        data: Spreadsheet;
+        rawText: string;
+      }
+    | null;
+  lastPointerDownWith: "mouse" | "pen" | "touch";
   selectedElementIds: Readonly<{ [id: string]: true }>;
   hoveredElementIds: Readonly<{ [id: string]: true }>;
   previousSelectedElementIds: { [id: string]: true };
   selectedElementsAreBeingDragged: boolean;
   shouldCacheIgnoreZoom: boolean;
   toast: {
-    message: string;
+    message: React.ReactNode;
     closable?: boolean;
     duration?: number;
   } | null;
   zenModeEnabled: boolean;
-  theme: "light" | "dark";
-  gridSize: number;
+  theme: Theme;
+  gridSize: NullableGridSize;
   gridStep: number;
   gridModeEnabled: boolean;
   viewModeEnabled: boolean;
   selectedGroupIds: { [groupId: string]: boolean };
-  editingGroupId: string | null;
-  width: number;
-  height: number;
-  offsetTop: number;
-  offsetLeft: number;
-  fileHandle: any;
-  collaborators: Map<SocketId, Collaborator>;
+  selectedLinearElement: any;
+  multiElement: NonDeleted<ExcalidrawLinearElement> | null;
+  resizingElement: NonDeletedExcalidrawElement | null;
+  selectionElement: NonDeletedExcalidrawElement | null;
+  isBindingEnabled: boolean;
+  bindingPreference: "enabled" | "disabled";
+  isMidpointSnappingEnabled: boolean;
+  defaultSidebarDockedPreference: boolean;
   stats: {
     open: boolean;
     panels: number;
   };
-  showHyperlinkPopup: false | "info" | "editor";
-  selectedLinearElement: InstanceType<typeof LinearElementEditor> | null;
-  snapLines: readonly SnapLine[];
-  originSnapOffset: {
-    x: number;
-    y: number;
+  suggestedBinding: {
+    element: ExcalidrawBindableElement;
+    midPoint?: LocalPoint | GlobalPoint;
   } | null;
-  objectsSnapModeEnabled: boolean;
-  userToFollow: UserToFollow | null;
-  followedBy: Set<SocketId>;
   frameRendering: {
     enabled: boolean;
+    clip: boolean;
     name: boolean;
     outline: boolean;
-    clip: boolean;
   };
+  frameToHighlight: ExcalidrawFrameLikeElement | null;
+  editingFrame: string | null;
+  elementsToHighlight: NonDeletedExcalidrawElement[] | null;
+  showHyperlinkPopup: false | "info" | "editor";
+  snapLines: readonly SnapLine[];
+  originSnapOffset: { x: number; y: number } | null;
+  objectsSnapModeEnabled: boolean;
+  collaborators: Map<SocketId, Collaborator>;
+  userToFollow: { socketId: SocketId; username: string } | null;
+  followedBy: Set<SocketId>;
   isCropping: boolean;
   croppingElementId: ExcalidrawElement["id"] | null;
-  searchMatches: Readonly<{
+  searchMatches: {
     focusedId: ExcalidrawElement["id"] | null;
-    matches: readonly SearchMatch[];
-  }> | null;
-  lockedMultiSelections: { [groupId: string]: boolean };
-  activeLockedId: ExcalidrawElement["id"] | null;
-  bindMode: "inside" | "orbit" | "skip";
-  boxSelectionMode: "contain" | "overlap";
-  files?: BinaryFiles;
+    matches: SearchMatch[];
+  } | null;
+  lockedMultiSelections: { [groupId: string]: true };
+  activeLockedId: string | null;
+  bindMode: "orbit" | "inside";
+  boxSelectionMode: BoxSelectionMode;
+  fileHandle: FileSystemFileHandle | null;
+  offsetTop: number;
+  offsetLeft: number;
+  width: number;
+  height: number;
 }
 
-export type UIAppState = Omit<
-  AppState,
-  "offsetLeft" | "offsetTop" | "zoom" | "scrollX" | "scrollY"
-> & {
-  zoom?: Zoom;
-  scrollX?: number;
-  scrollY?: number;
+type GlobalPoint = [x: number, y: number] & {
+  _brand: "excalimath__globalpoint";
 };
 
 export type StaticCanvasAppState = Readonly<
   Pick<
     AppState,
-    | "shouldCacheIgnoreZoom"
-    | "viewBackgroundColor"
-    | "exportScale"
-    | "theme"
+    | "zoom"
     | "scrollX"
     | "scrollY"
     | "width"
     | "height"
+    | "viewModeEnabled"
+    | "openDialog"
+    | "hoveredElementIds"
     | "offsetLeft"
     | "offsetTop"
-    | "zoom"
-    | "selectedElementIds"
-    | "selectedGroupIds"
+    | "theme"
+    | "shouldCacheIgnoreZoom"
+    | "viewBackgroundColor"
+    | "exportScale"
+    | "selectedElementsAreBeingDragged"
     | "gridSize"
     | "gridStep"
-    | "gridModeEnabled"
     | "frameRendering"
-    | "editingFrame"
+    | "selectedElementIds"
     | "frameToHighlight"
-    | "elementsToHighlight"
-    | "searchMatches"
-    | "viewModeEnabled"
+    | "editingGroupId"
+    | "currentHoveredFontFamily"
+    | "croppingElementId"
+    | "suggestedBinding"
   >
 >;
 
 export type InteractiveCanvasAppState = Readonly<
   Pick<
     AppState,
-    | "activeEmbeddable"
-    | "editingTextElement"
-    | "editingLinearElement"
-    | "selectedLinearElement"
-    | "selectionElement"
-    | "selectedGroupIds"
-    | "editingGroupId"
-    | "selectedElementIds"
-    | "hoveredElementIds"
-    | "selectedElementsAreBeingDragged"
-    | "isRotating"
-    | "isResizing"
-    | "isCropping"
-    | "croppingElementId"
-    | "activeLockedId"
-    | "lockedMultiSelections"
-    | "snapLines"
-    | "suggestedBinding"
-    | "shouldCacheIgnoreZoom"
+    | "zoom"
     | "scrollX"
     | "scrollY"
     | "width"
     | "height"
+    | "viewModeEnabled"
+    | "activeTool"
+    | "openDialog"
+    | "editingGroupId"
+    | "selectedElementIds"
+    | "frameToHighlight"
     | "offsetLeft"
     | "offsetTop"
-    | "zoom"
     | "theme"
-    | "viewBackgroundColor"
-    | "viewModeEnabled"
-    | "zenModeEnabled"
-    | "activeTool"
-    | "contextMenu"
-    | "frameRendering"
-    | "frameToHighlight"
-    | "elementsToHighlight"
-    | "searchMatches"
-    | "userToFollow"
-    | "followedBy"
-    | "collaborators"
-    | "openDialog"
+    | "selectionElement"
+    | "selectedGroupIds"
+    | "selectedLinearElement"
     | "multiElement"
     | "newElement"
-    | "showHyperlinkPopup"
+    | "isBindingEnabled"
+    | "isMidpointSnappingEnabled"
+    | "gridModeEnabled"
+    | "suggestedBinding"
+    | "isRotating"
+    | "elementsToHighlight"
+    | "collaborators"
+    | "activeEmbeddable"
+    | "snapLines"
+    | "zenModeEnabled"
+    | "editingTextElement"
+    | "isCropping"
+    | "croppingElementId"
+    | "searchMatches"
+    | "activeLockedId"
+    | "hoveredElementIds"
+    | "frameRendering"
+    | "shouldCacheIgnoreZoom"
+    | "exportScale"
+    | "currentItemArrowType"
   >
 >;
 
-export type ExcalidrawInitialDataState = Readonly<{
-  type?: string;
-  version?: number;
-  source?: string;
-  elements?: readonly ExcalidrawElement[] | null;
-  appState?: Readonly<Partial<AppState>> | null;
-  files?: BinaryFiles;
-  libraryItems?: LibraryItems_anyType;
-  scrollToContent?: boolean;
-}>;
+export type UIAppState = Readonly<
+  Omit<
+    AppState,
+    | "cursorButton"
+    | "scrollX"
+    | "scrollY"
+    | "zoom"
+    | "shouldCacheIgnoreZoom"
+    | "snapLines"
+    | "originSnapOffset"
+    | "suggestedBinding"
+    | "frameToHighlight"
+    | "elementsToHighlight"
+  >
+>;
 
-export type ImportedDataState = ExcalidrawInitialDataState;
-
-export type SceneData = {
-  elements?: readonly ExcalidrawElement[] | null;
-  appState?: Partial<AppState> | null;
-  collaborators?: Map<SocketId, Collaborator>;
-  captureUpdate?: import("@prof/element").CaptureUpdateActionType;
+export type ObservedElementsAppState = Pick<
+  AppState,
+  | "editingGroupId"
+  | "selectedGroupIds"
+  | "selectedElementIds"
+  | "croppingElementId"
+  | "lockedMultiSelections"
+  | "activeLockedId"
+> & {
+  selectedLinearElement: {
+    elementId: string;
+    isEditing: boolean;
+  } | null;
 };
 
-export type ExportOpts = {
+export type ObservedStandaloneAppState = Pick<
+  AppState,
+  "name" | "viewBackgroundColor"
+>;
+
+export type ObservedAppState = ObservedStandaloneAppState &
+  ObservedElementsAppState;
+
+export type PointerDownState = Readonly<{
+  origin: Readonly<{ x: number; y: number }>;
+  originInGrid: Readonly<{ x: number; y: number }>;
+  withCmdOrCtrl: boolean;
+  scrollbars: ReturnType<typeof import("./scene/scrollbars").isOverScrollBars>;
+  lastCoords: { x: number; y: number };
+  originalElements: Map<string, NonDeleted<ExcalidrawElement>>;
+  resize: {
+    handleType: string | false;
+    isResizing: boolean;
+    offset: { x: number; y: number };
+    arrowDirection: "origin" | "end";
+    center: { x: number; y: number };
+  };
+  hit: {
+    element: NonDeleted<ExcalidrawElement> | null;
+    allHitElements: NonDeleted<ExcalidrawElement>[];
+    wasAddedToSelection: boolean;
+    hasBeenDuplicated: boolean;
+    hasHitCommonBoundingBoxOfSelectedElements: boolean;
+  };
+  drag: {
+    hasOccurred: boolean;
+    offset: { x: number; y: number } | null;
+    origin: { x: number; y: number };
+    blockDragging?: boolean;
+  };
+  eventListeners: {
+    onMove: null | EventListenerOrEventListenerObject | ((event: PointerEvent) => void);
+    onUp: null | EventListenerOrEventListenerObject | ((event: PointerEvent) => void);
+    onKeyUp: null | EventListenerOrEventListenerObject | ((event: KeyboardEvent) => void);
+    onKeyDown: null | EventListenerOrEventListenerObject | ((event: KeyboardEvent) => void);
+  };
+  boxSelection: {
+    hasOccurred: boolean;
+  };
+}>;
+
+export type UnsubscribeCallback = () => void;
+
+export type OnUserFollowedPayload = {
+  userToFollow: {
+    socketId: SocketId;
+    username: string;
+  };
+  action: "FOLLOW" | "UNFOLLOW";
+};
+
+export type OnExportProgress = {
+  message?: string;
+  progress?: number | null;
+};
+
+export interface ExportOpts {
+  exportBackground?: boolean;
+  exportEmbedScene?: boolean;
+  exportWithDarkMode?: boolean;
+  exportScale?: number;
+  exportPadding?: number;
   saveFileToDisk?: boolean;
   onExportToBackend?: (
     exportedElements: readonly NonDeletedExcalidrawElement[],
@@ -607,26 +608,22 @@ export type ExportOpts = {
     appState: UIAppState,
     files: BinaryFiles,
     canvas: HTMLCanvasElement,
-  ) => React.ReactNode;
-};
+  ) => React.JSX.Element | null;
+}
 
-export type UIOptions = {
-  canvasActions?: {
-    changeViewBackgroundColor?: boolean;
-    clearCanvas?: boolean;
-    export?: false | ExportOpts;
-    loadScene?: boolean;
-    saveToActiveFile?: boolean;
-    toggleTheme?: boolean | null;
-    saveAsImage?: boolean;
-  };
-  tools?: {
-    image?: boolean;
-  };
-  dockedSidebarBreakpoint?: number;
-  welcomeScreen?: boolean;
-  getFormFactor?: (width: number, height: number) => EditorInterface["formFactor"];
-};
+export type GenerateDiagramToCode = (props: {
+  frame: ExcalidrawFrameLikeElement;
+  children: readonly ExcalidrawElement[];
+}) => Promise<{ html: string }>;
+
+export interface SceneData {
+  elements?: ImportedDataState["elements"];
+  appState?: ImportedDataState["appState"];
+  collaborators?: Map<SocketId, Collaborator>;
+  captureUpdate?: CaptureUpdateActionType;
+}
+
+export type ExcalidrawInitialDataState = ImportedDataState;
 
 export type InteractionConfig =
   | boolean
@@ -640,143 +637,70 @@ export type InteractionConfig =
       };
     };
 
-export type ImageOptions = {
-  maxWidthOrHeight?: number;
-  maxFileSizeBytes?: number;
-};
-
-export type GenerateDiagramToCode = (props: {
-  frame: ExcalidrawFrameLikeElement;
-  children: readonly ExcalidrawElement[];
-}) => Promise<{ html: string }>;
-
-export interface AppProps {
-  id?: string;
-  onChange?: (
-    elements: readonly ExcalidrawElement[],
-    appState: AppState,
-    files: BinaryFiles,
-  ) => void;
-  onIncrement?: (event: any) => void;
-  initialData?:
-    | ExcalidrawInitialDataState
-    | null
-    | Promise<ExcalidrawInitialDataState | null>;
-  initialState?: {
-    viewport?: Omit<SetViewportOptions, "animation" | "lock"> & {
-      lock?: SetViewportOptions["lock"];
+export type UIConfig =
+  | boolean
+  | {
+      docked?: boolean;
+      visible?: boolean;
+      [key: string]: any;
     };
-  };
-  onExcalidrawAPI?: (api: ExcalidrawImperativeAPI) => void;
-  onMount?: () => void;
-  onUnmount?: () => void;
-  onInitialize?: () => void;
-  isCollaborating?: boolean;
-  onPointerUpdate?: (payload: {
-    pointer: CollaboratorPointer;
-    button: "down" | "up";
-    pointersMap: Gesture["pointers"];
-  }) => void;
-  onPaste?: (
-    data: import("./clipboard").ClipboardData,
-    event: ClipboardEvent | null,
-  ) => Promise<boolean> | boolean;
-  renderTopLeftUI?: (
-    isMobile: boolean,
-    appState: UIAppState,
-  ) => React.ReactNode | null;
-  renderTopRightUI?: (
-    isMobile: boolean,
-    appState: UIAppState,
-  ) => React.ReactNode | null;
-  langCode?: Language["code"];
-  viewModeEnabled?: boolean;
-  interaction?: InteractionConfig;
-  ui?: boolean;
-  zenModeEnabled?: boolean;
-  gridModeEnabled?: boolean;
-  libraryReturnUrl?: string;
-  theme?: AppState["theme"];
-  onThemeChange?: (theme: AppState["theme"]) => void;
-  name?: string;
-  renderCustomStats?: (
-    elements: readonly NonDeletedExcalidrawElement[],
-    appState: UIAppState,
-  ) => React.ReactNode;
-  UIOptions: Merge<
-    UIOptions,
-    {
-      canvasActions: Required<NonNullable<UIOptions["canvasActions"]>>;
-      tools: Required<NonNullable<UIOptions["tools"]>>;
-    }
-  >;
-  detectScroll?: boolean;
-  handleKeyboardGlobally?: boolean;
-  onLibraryChange?: (libraryItems: LibraryItems) => void | Promise<any>;
-  autoFocus?: boolean;
-  generateIdForFile?: (file: File) => string | Promise<string>;
-  onLinkOpen?: (
-    element: NonDeletedExcalidrawElement,
-    event: CustomEvent<{ nativeEvent: MouseEvent | React.PointerEvent<HTMLElement> }>,
-  ) => void;
-  generateLinkForSelection?: (
-    id: string,
-    type: "element" | "group",
-  ) => string;
-  onPointerDown?: (
-    activeTool: AppState["activeTool"],
-    pointerDownState: PointerDownState,
-    event: React.PointerEvent<HTMLElement>,
-  ) => void;
-  onPointerUp?: (
-    activeTool: AppState["activeTool"],
-    pointerDownState: PointerDownState,
-    event: PointerEvent,
-  ) => void;
-  onScrollChange?: (
-    scrollX: number,
-    scrollY: number,
-    zoom: AppState["zoom"],
-  ) => void;
-  onDuplicate?: (
-    nextElements: readonly ExcalidrawElement[],
-    elements: readonly ExcalidrawElement[],
-  ) => void | readonly ExcalidrawElement[];
-  onExport?: (
-    type: ExportType,
-    elements: readonly NonDeletedExcalidrawElement[],
-    appState: AppState,
-    files: BinaryFiles,
-  ) => void;
-  children?: React.ReactNode;
-  validateEmbeddable?: boolean | string[] | RegExp | ((link: string) => boolean);
-  renderEmbeddable?: (
-    element: NonDeleted<ExcalidrawIframeLikeElement>,
-    appState: AppState,
-  ) => React.ReactNode | null;
-  aiEnabled?: boolean;
-  showDeprecatedFonts?: boolean;
-  renderScrollbars?: boolean;
-  imageOptions: Required<ImageOptions>;
+
+export interface CanvasActions {
+  changeViewBackgroundColor?: boolean;
+  clearCanvas?: boolean;
+  export?: false | { saveFileToDisk?: boolean; renderCustomUI?: ExportOpts["renderCustomUI"]; onExportToBackend?: ExportOpts["onExportToBackend"] };
+  loadScene?: boolean;
+  saveToActiveFile?: boolean;
+  toggleTheme?: boolean | null;
+  saveAsImage?: boolean;
 }
 
-export type ExcalidrawProps = Partial<Omit<AppProps, "UIOptions" | "imageOptions">> & {
-  UIOptions?: UIOptions;
-  imageOptions?: ImageOptions;
+export interface UIOptions {
+  canvasActions?: CanvasActions;
+  tools?: {
+    image?: boolean;
+  };
+  getFormFactor?: (
+    editorWidth: number,
+    editorHeight: number,
+  ) => EditorInterface["formFactor"];
+  dockedSidebarBreakpoint?: number;
+  welcomeScreen?: boolean;
+}
+
+export interface ImageOptions {
+  maxWidthOrHeight?: number;
+  maxFileSizeBytes?: number;
+}
+
+export type ExcalidrawImperativeAPIEventMap = {
+  "editor:mount": (payload?: any) => void;
+  "editor:initialize": (payload?: any) => void;
+  "editor:unmount": (payload?: any) => void;
 };
 
 export interface ExcalidrawImperativeAPI {
   isDestroyed: boolean;
-  updateScene: (sceneData: SceneData) => void;
-  applyDeltas: (deltas: any) => void;
-  mutateElement: AppClassProperties["scene"]["mutateElement"];
+  updateScene: <K extends keyof AppState>(sceneData: {
+    elements?: SceneData["elements"];
+    appState?: Pick<AppState, K> | null;
+    collaborators?: SceneData["collaborators"];
+    captureUpdate?: SceneData["captureUpdate"];
+  }) => void;
+  applyDeltas: (
+    deltas: StoreDelta[],
+    options?: ApplyToOptions,
+  ) => [SceneElementsMap, AppState, boolean];
+  mutateElement: <TElement extends Mutable<ExcalidrawElement>>(
+    element: TElement,
+    updates: ElementUpdate<TElement>,
+    informMutation?: boolean,
+  ) => void;
   updateLibrary: Library["updateLibrary"];
   addFiles: (data: BinaryFileData[]) => void;
   resetScene: (opts?: { resetLoadingState?: boolean }) => void;
   getSceneElementsIncludingDeleted: () => readonly ExcalidrawElement[];
-  getSceneElementsMapIncludingDeleted: () => ReturnType<
-    Scene["getElementsMapIncludingDeleted"]
-  >;
+  getSceneElementsMapIncludingDeleted: () => SceneElementsMap;
   history: {
     clear: () => void;
   };
@@ -790,12 +714,25 @@ export interface ExcalidrawImperativeAPI {
   refresh: () => void;
   setToast: (toast: AppState["toast"]) => void;
   id: string;
-  setActiveTool: AppClassProperties["setActiveTool"];
+  setActiveTool: (
+    tool: ({ type: ToolType } | { type: "custom"; customType: string }) & {
+      locked?: boolean;
+      fromSelection?: boolean;
+    },
+    opts?: {
+      keepSelection?: boolean;
+      toggle?: boolean;
+    },
+  ) => void;
   setCursor: (cursor: string) => void;
   resetCursor: () => void;
   getEditorInterface: () => EditorInterface;
-  updateFrameRendering: AppClassProperties["updateFrameRendering"];
-  toggleSidebar: AppClassProperties["toggleSidebar"];
+  updateFrameRendering: (opts: Partial<AppState["frameRendering"]>) => void;
+  toggleSidebar: (opts: {
+    name: SidebarName | null;
+    tab?: SidebarTabName;
+    force?: boolean;
+  }) => boolean;
   onChange: (
     callback: (
       elements: readonly ExcalidrawElement[],
@@ -803,7 +740,9 @@ export interface ExcalidrawImperativeAPI {
       files: BinaryFiles,
     ) => void,
   ) => UnsubscribeCallback;
-  onIncrement: (callback: (event: any) => void) => UnsubscribeCallback;
+  onIncrement: (
+    callback: (event: StoreIncrement) => void,
+  ) => UnsubscribeCallback;
   onPointerDown: (
     callback: (
       activeTool: AppState["activeTool"],
@@ -819,25 +758,137 @@ export interface ExcalidrawImperativeAPI {
     ) => void,
   ) => UnsubscribeCallback;
   onScrollChange: (
-    callback: (
-      scrollX: number,
-      scrollY: number,
-      zoom: AppState["zoom"],
-    ) => void,
+    callback: (scrollX: number, scrollY: number, zoom: AppState["zoom"]) => void,
   ) => UnsubscribeCallback;
   onUserFollow: (
     callback: (payload: OnUserFollowedPayload) => void,
   ) => UnsubscribeCallback;
   onStateChange: OnStateChange;
-  onEvent: <K extends keyof ExcalidrawImperativeAPIEventMap>(
-    event: K,
-    callback: ExcalidrawImperativeAPIEventMap[K],
-  ) => UnsubscribeCallback;
+  onEvent: EventSubscriptionHandler<ExcalidrawImperativeAPIEventMap>;
 }
 
-export type AppClassProperties = {
-  props: AppProps;
-  state: AppState;
+export interface ExcalidrawProps {
+  onChange?: (
+    elements: readonly ExcalidrawElement[],
+    appState: AppState,
+    files: BinaryFiles,
+  ) => void;
+  onIncrement?: (event: StoreIncrement) => void;
+  onThemeChange?: (theme: Theme) => void;
+  onExport?: (
+    type: string,
+    ...args: any[]
+  ) => void | Promise<void> | AsyncGenerator<OnExportProgress, void, unknown>;
+  initialData?:
+    | ExcalidrawInitialDataState
+    | null
+    | Promise<ExcalidrawInitialDataState | null>;
+  initialState?: {
+    viewport?: SetViewportOptions;
+  };
+  excalidrawAPI?: (api: ExcalidrawImperativeAPI) => void;
+  onExcalidrawAPI?: (api: ExcalidrawImperativeAPI | null) => void;
+  onMount?: () => void;
+  onUnmount?: () => void;
+  onInitialize?: () => void;
+  isCollaborating?: boolean;
+  onPointerUpdate?: (payload: {
+    pointer: CollaboratorPointer;
+    button: "down" | "up";
+    pointersMap: Gesture["pointers"];
+  }) => void;
+  onPaste?: (
+    data: ClipboardData,
+    event: ClipboardEvent | null,
+  ) => Promise<boolean> | boolean;
+  onDuplicate?: <T extends ExcalidrawElement>(
+    nextElements: T[],
+    prevElements: readonly T[],
+  ) => T[] | void;
+  renderTopLeftUI?: (
+    isMobile: boolean,
+    appState: UIAppState,
+  ) => React.ReactNode;
+  renderTopRightUI?: (
+    isMobile: boolean,
+    appState: UIAppState,
+  ) => React.ReactNode;
+  langCode?: Language["code"];
+  viewModeEnabled?: boolean;
+  interaction?: InteractionConfig;
+  ui?: UIConfig;
+  zenModeEnabled?: boolean;
+  gridModeEnabled?: boolean;
+  libraryReturnUrl?: string;
+  theme?: Theme;
+  name?: string;
+  renderCustomStats?: (
+    elements: readonly NonDeletedExcalidrawElement[],
+    appState: UIAppState,
+  ) => React.ReactNode;
+  UIOptions?: UIOptions;
+  detectScroll?: boolean;
+  handleKeyboardGlobally?: boolean;
+  onLibraryChange?: (libraryItems: LibraryItems) => void | Promise<any>;
+  autoFocus?: boolean;
+  generateIdForFile?: (file: File) => string | Promise<string>;
+  onLinkOpen?: (
+    element: NonDeletedExcalidrawElement,
+    event: CustomEvent<{ nativeEvent: MouseEvent | React.PointerEvent<HTMLCanvasElement> }>,
+  ) => void;
+  generateLinkForSelection?: (
+    id: string,
+    type: "element" | "group",
+  ) => string;
+  onPointerDown?: (
+    activeTool: AppState["activeTool"],
+    pointerDownState: PointerDownState,
+  ) => void;
+  onPointerUp?: (
+    activeTool: AppState["activeTool"],
+    pointerDownState: PointerDownState,
+  ) => void;
+  onScrollChange?: (scrollX: number, scrollY: number, zoom: Zoom) => void;
+  validateEmbeddable?:
+    | boolean
+    | string[]
+    | RegExp
+    | RegExp[]
+    | ((link: string) => boolean | undefined);
+  renderEmbeddable?: (
+    element: NonDeleted<ExcalidrawIframeLikeElement>,
+    appState: AppState,
+  ) => React.ReactNode;
+  aiEnabled?: boolean;
+  showDeprecatedFonts?: boolean;
+  renderScrollbars?: boolean;
+  imageOptions?: ImageOptions;
+  children?: React.ReactNode;
+}
+
+export type AppProps = ExcalidrawProps & {
+  UIOptions: {
+    canvasActions: Required<CanvasActions>;
+    tools: {
+      image: boolean;
+    };
+    getFormFactor?: UIOptions["getFormFactor"];
+    dockedSidebarBreakpoint?: number;
+    welcomeScreen?: boolean;
+  };
+  imageOptions: Required<ImageOptions>;
+  detectScroll: boolean;
+  handleKeyboardGlobally: boolean;
+  isCollaborating: boolean;
+  children?: React.ReactNode;
+};
+
+export type ImageCacheEntry = {
+  image: HTMLImageElement | Promise<HTMLImageElement>;
+  mimeType: Exclude<BinaryFileData["mimeType"], typeof MIME_TYPES.binary>;
+};
+
+export interface AppClassProperties {
   canvas: HTMLCanvasElement;
   interactiveCanvas: HTMLCanvasElement | null;
   rc: RoughCanvas;
@@ -847,71 +898,82 @@ export type AppClassProperties = {
   scene: Scene;
   fonts: Fonts;
   renderer: Renderer;
+  visibleElements: readonly NonDeletedExcalidrawElement[];
   library: Library;
   id: string;
   files: BinaryFiles;
-  imageCache: Map<
-    FileId,
-    {
-      image: HTMLImageElement | Promise<HTMLImageElement>;
-      mimeType: string;
-    }
-  >;
+  imageCache: Map<FileId, ImageCacheEntry>;
+  state: AppState;
+  props: AppProps;
+  api: ExcalidrawImperativeAPI;
+  bindModeHandler: ReturnType<typeof setTimeout> | null;
+  lastPointerMoveCoords: { x: number; y: number } | null;
+  lastPointerMoveEvent: PointerEvent | null;
+  lastPointerUpEvent: React.PointerEvent<HTMLElement> | PointerEvent | null;
+  flowchart: AppFlowchart;
   excalidrawContainerValue: {
     container: HTMLDivElement | null;
     id: string;
   };
-  flowchart: AppFlowchart;
-  setState: React.Component<any, AppState>["setState"];
+  focusContainer: () => void;
   setAppState: React.Component<any, AppState>["setState"];
-  syncActionResult: (res: ActionResult) => void;
-  addFiles: (files: BinaryFileData[]) => void;
-  setActiveTool: (
-    tool:
-      | {
-          type: ToolbarToolType | "custom" | ToolType;
-          customType?: string | null;
-          locked?: boolean;
-          fromSelection?: boolean;
-        }
-      | ActiveTool,
-  ) => void;
-  setOpenDialog: (dialogType: AppState["openDialog"]) => void;
+  setState: React.Component<any, AppState>["setState"];
+  syncActionResult: (actionResult: ActionResult) => void;
+  updateScene: ExcalidrawImperativeAPI["updateScene"];
+  applyDeltas: ExcalidrawImperativeAPI["applyDeltas"];
+  mutateElement: ExcalidrawImperativeAPI["mutateElement"];
+  getName: () => string;
+  setName: (name: string) => void;
+  onExportImage: (
+    type: keyof typeof EXPORT_IMAGE_TYPES,
+    elements: readonly NonDeletedExcalidrawElement[],
+    opts: { exportingFrame: NonDeleted<ExcalidrawFrameLikeElement> | null },
+  ) => Promise<void>;
   togglePenMode: (force: boolean | null) => void;
   toggleLock: (source?: "keyboard" | "ui") => void;
-  toggleSidebar: (props: { name: SidebarName; tab?: SidebarTabName; force?: boolean }) => boolean;
-  updateFrameRendering: (
-    opts:
-      | Partial<AppState["frameRendering"]>
-      | ((
-          prevState: AppState["frameRendering"],
-        ) => Partial<AppState["frameRendering"]>),
-  ) => void;
-  setViewport: (opts: SetViewportOptions | null) => void;
+  setActiveTool: ExcalidrawImperativeAPI["setActiveTool"];
+  setCursor: (cursor: string) => void;
+  resetCursor: () => void;
+  getEffectiveGridSize: () => number;
   getViewportOffsets: (opts?: ViewportOffsetsOptions) => Offsets;
-  focusContainer: () => void;
-  startTextEditing: (opts: {
-    sceneX: number;
-    sceneY: number;
-    container?: ExcalidrawElement;
-    insertAtParentCenter?: boolean;
-  }) => void;
-  setPlugins: (plugins: {
-    diagramToCode?: { generate: GenerateDiagramToCode };
-  }) => void;
-  isInteractionEnabled: (props?: Pick<AppProps, "interaction">) => boolean;
-  isNavigationEnabled: (props?: Pick<AppProps, "interaction">) => boolean;
-  isLinksEnabled: (props?: Pick<AppProps, "interaction">) => boolean;
-  isEmbedsEnabled: (props?: Pick<AppProps, "interaction">) => boolean;
-  isDefaultUIEnabled: (props?: Pick<AppProps, "ui">) => boolean;
-  onStateChange: OnStateChange;
+  setViewport: (opts: SetViewportOptions | null) => void;
+  setOpenDialog: (dialogType: AppState["openDialog"]) => void;
   setToast: (toast: AppState["toast"]) => void;
+  toggleSidebar: ExcalidrawImperativeAPI["toggleSidebar"];
+  updateFrameRendering: ExcalidrawImperativeAPI["updateFrameRendering"];
+  addFiles: (data: BinaryFileData[]) => { addedFiles: Map<FileId, BinaryFileData> };
+  triggerRender: (force?: boolean) => void;
+  isNavigationEnabled: () => boolean;
+  isInteractionEnabled: (props?: AppProps) => boolean;
+  isLinksEnabled: () => boolean;
+  isDefaultUIEnabled: () => boolean;
+  isToolSupported: (type: string) => boolean;
+  onStateChange: OnStateChange;
+  onEvent: EventSubscriptionHandler<ExcalidrawImperativeAPIEventMap>;
+  onMagicFrameGenerate?: (
+    element: ExcalidrawFrameLikeElement,
+    source?: string,
+  ) => void;
+  onIframeSrcCopy?: (element: ExcalidrawIframeElement) => void;
+  setSelectedElements?: (elements: readonly NonDeletedExcalidrawElement[]) => void;
+  getHTMLIFrameElement?: (
+    element: ExcalidrawIframeLikeElement,
+  ) => HTMLIFrameElement | undefined;
+  startTextEditor?: (opts: any) => void;
+  libraryItemsFromStorage?: LibraryItems;
+  defaultLibraries?: any;
+  getSceneElementsIncludingDeleted: () => readonly ExcalidrawElement[];
+  getSceneElements: () => readonly NonDeletedExcalidrawElement[];
+  getSceneElementsMapIncludingDeleted: () => SceneElementsMap;
+  resetScene: (opts?: { resetLoadingState?: boolean }) => void;
+  resetHistory: () => void;
   refresh: () => void;
-  getName: () => string;
-  revealIfHidden: (elements: NonDeletedExcalidrawElement[]) => void;
-  frameNameBoundsCache: FrameNameBoundsCache;
-  pasteFromClipboard: (event: ClipboardEvent | null) => Promise<void>;
-  copyToClipboard: (elements?: readonly NonDeletedExcalidrawElement[], appState?: AppState, files?: BinaryFiles) => void;
-  selectShapeTool: (type: ToolType) => void;
-  resetActiveTool: () => void;
-};
+  showTextEditor?: (...args: any[]) => any;
+  revealIfHidden?: (elements: NonDeletedExcalidrawElement[]) => void;
+  onMagicFrameFinish?: (...args: any[]) => any;
+  magicGenerations?: Map<ExcalidrawIframeElement["id"], MagicGenerationData>;
+  pasteFromClipboard?: (event: ClipboardEvent | null) => Promise<void>;
+  copyToClipboard?: (elements?: readonly NonDeletedExcalidrawElement[]) => Promise<void>;
+}
+
+export type App = AppClassProperties;

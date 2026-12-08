@@ -1,9 +1,6 @@
 {
   "extends": ["@excalidraw/eslint-config"],
-  "plugins": ["import", "react", "react-hooks"],
   "rules": {
-    "react/jsx-no-target-blank": "off",
-    "react-hooks/exhaustive-deps": "warn",
     "import/order": [
       "warn",
       {
@@ -34,6 +31,12 @@
       {
         "name": "jotai",
         "message": "Do not import from \"jotai\" directly. Use our app-specific modules (\"editor-jotai\" or \"app-jotai\")."
+      }
+    ],
+    "react/jsx-no-target-blank": [
+      "error",
+      {
+        "allowReferrer": true
       }
     ]
   },

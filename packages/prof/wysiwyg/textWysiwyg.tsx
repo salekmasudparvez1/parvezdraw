@@ -1,45 +1,43 @@
 import {
+  FONT_FAMILY,
   KEYS,
-  THEME,
-  applyDarkModeFilter,
   getFontString,
-  isRTL,
+  getLineHeight,
 } from "@prof/common";
-import {
-  getContainerElement,
-  getLineHeightInPx,
-  getTextElementAngle,
-  isBoundToContainer,
-  measureText,
-  wrapText,
-} from "@prof/element";
+import { wrapText } from "@prof/element";
 
-import type { ExcalidrawTextElement } from "@prof/element/types";
+import type {
+  ExcalidrawTextElement,
+  FontString,
+} from "@prof/element/types";
 
 import type { AppClassProperties } from "../types";
 
+interface TextWysiwygParams {
+  canvas: HTMLCanvasElement;
+  getViewportCoords: (x: number, y: number) => [number, number];
+  onChange: (nextOriginalText: string) => void;
+  onSubmit: (data: {
+    viaKeyboard: boolean;
+    nextOriginalText: string;
+  }) => void;
+  element: ExcalidrawTextElement;
+  excalidrawContainer: HTMLDivElement | null;
+  app: AppClassProperties;
+  initialCaretSceneCoords?: { x: number; y: number };
+  autoSelect?: boolean;
+}
+
 export const textWysiwyg = ({
-  canvas,
   getViewportCoords,
   onChange,
   onSubmit,
   element,
   excalidrawContainer,
   app,
-  initialCaretSceneCoords,
-  autoSelect,
-}: {
-  canvas: HTMLCanvasElement;
-  getViewportCoords: (x: number, y: number) => [number, number];
-  onChange?: (text: string) => void;
-  onSubmit: (data: { viaKeyboard: boolean; nextOriginalText: string }) => void;
-  element: ExcalidrawTextElement;
-  excalidrawContainer: HTMLDivElement | null;
-  app: AppClassProperties;
-  initialCaretSceneCoords?: { x: number; y: number } | null;
-  autoSelect?: boolean;
-}) => {
-  const textEditorContainer =
+  autoSelect = false,
+}: TextWysiwygParams): (() => void) => {
+  const container =
     excalidrawContainer?.querySelector<HTMLDivElement>(
       ".excalidraw-textEditorContainer",
     ) ??
@@ -47,227 +45,135 @@ export const textWysiwyg = ({
     document.body;
 
   const editable = document.createElement("textarea");
+  editable.className = "excalidraw-wysiwyg";
   editable.dir = "auto";
   editable.tabIndex = 0;
-  editable.dataset.type = "wysiwyg";
-  editable.className = "excalidraw-wysiwyg";
-  editable.value = element.originalText;
-  editable.wrap = isBoundToContainer(element) || !element.autoResize ? "soft" : "off";
+  editable.value = element.originalText ?? element.text ?? "";
 
   let submitted = false;
 
-  const updateWysiwygStyle = () => {
+  const updateStyle = () => {
     const appState = app.state;
-    const latestElement =
-      (app.scene
-        .getElementsMapIncludingDeleted()
-        .get(element.id) as ExcalidrawTextElement | undefined) ?? element;
+    const zoomValue = appState.zoom.value;
+    const [viewportX, viewportY] = getViewportCoords(element.x, element.y);
 
-    const elementsMap = app.scene.getNonDeletedElementsMap();
-    const container = getContainerElement(latestElement, elementsMap);
-    const zoom = appState.zoom.value;
-    const fontSize = latestElement.fontSize * zoom;
-    const lineHeightPx = getLineHeightInPx(
-      latestElement.fontSize,
-      latestElement.lineHeight,
-    );
+    const fontString = getFontString({
+      fontSize: element.fontSize,
+      fontFamily: element.fontFamily,
+    }) as FontString;
 
-    const fontWeight = latestElement.customData?.fontWeight || "normal";
-    const fontStyle = latestElement.customData?.fontStyle || "normal";
-    const textDecoration = latestElement.customData?.textDecoration || "none";
-    const textStrokeWidth = Number(latestElement.customData?.textStrokeWidth ?? 0);
-    const textStrokeColor =
-      latestElement.customData?.textStrokeColor || latestElement.strokeColor;
-
-    const font = getFontString({
-      fontSize,
-      fontFamily: latestElement.fontFamily,
-      customData: latestElement.customData,
-    });
-
-    const lines = editable.value.replace(/\r\n?/g, "\n");
-    const unwrappedFont = getFontString({
-      fontSize: latestElement.fontSize,
-      fontFamily: latestElement.fontFamily,
-      customData: latestElement.customData,
-    });
-
-    const maxWidth = container
-      ? latestElement.width
-      : !latestElement.autoResize
-      ? latestElement.width
-      : undefined;
-
-    const wrappedText = maxWidth
-      ? wrapText(lines, unwrappedFont, maxWidth)
-      : lines;
-
-    const metrics = measureText(
-      wrappedText,
-      unwrappedFont,
-      latestElement.lineHeight,
-    );
-
-    const width = Math.max(
-      (maxWidth ?? metrics.width) * zoom + 4,
-      24,
-    );
-    const height = Math.max(
-      Math.max(metrics.height, lineHeightPx) * zoom + 4,
-      lineHeightPx * zoom + 4,
-    );
-
-    const [viewportX, viewportY] = getViewportCoords(
-      latestElement.x,
-      latestElement.y,
-    );
-
-    const angle = getTextElementAngle(latestElement, container);
-    const color = applyDarkModeFilter(
-      latestElement.strokeColor,
-      appState.theme === THEME.DARK,
-    );
+    const lineHeight = element.lineHeight || getLineHeight(element.fontFamily);
+    const width = Math.max(element.width, 40) * zoomValue;
+    const height = Math.max(element.height, element.fontSize * lineHeight) * zoomValue;
 
     Object.assign(editable.style, {
       position: "fixed",
       left: `${viewportX + appState.offsetLeft}px`,
       top: `${viewportY + appState.offsetTop}px`,
       width: `${width}px`,
-      height: `${height}px`,
-      minHeight: `${lineHeightPx * zoom}px`,
-      font,
-      fontWeight,
-      fontStyle,
-      textDecoration,
-      lineHeight: `${latestElement.lineHeight}`,
-      textAlign: latestElement.textAlign,
-      color,
-      opacity: `${Math.max(0.05, latestElement.opacity / 100)}`,
-      transform: angle ? `rotate(${angle}rad)` : "",
-      transformOrigin: "center center",
+      minHeight: `${height}px`,
+      font: fontString,
+      fontSize: `${element.fontSize * zoomValue}px`,
+      lineHeight: `${lineHeight}`,
+      textAlign: element.textAlign,
+      color: element.strokeColor,
       background: "transparent",
       border: "0",
       outline: "none",
-      resize: "none",
       padding: "0",
       margin: "0",
+      resize: "none",
       overflow: "hidden",
-      whiteSpace: maxWidth ? "pre-wrap" : "pre",
+      whiteSpace: element.autoResize ? "pre" : "pre-wrap",
       wordBreak: "normal",
-      boxSizing: "border-box",
-      zIndex: "var(--zIndex-wysiwyg, 10)",
-      caretColor: color,
-      WebkitTextStroke:
-        textStrokeWidth > 0 && textStrokeColor !== "transparent"
-          ? `${textStrokeWidth * zoom}px ${applyDarkModeFilter(
-              textStrokeColor,
-              appState.theme === THEME.DARK,
-            )}`
-          : "",
+      transformOrigin: "center center",
+      transform: element.angle ? `rotate(${element.angle}rad)` : "",
+      zIndex: "100",
     });
-    editable.dir = isRTL(editable.value) ? "rtl" : "ltr";
+
+    if (element.fontFamily === FONT_FAMILY.Helvetica) {
+      editable.style.fontFamily = "Helvetica, Arial, sans-serif";
+    }
   };
 
-  const cleanup = () => {
-    window.removeEventListener("pointerdown", handleWindowPointerDown, true);
-    editable.removeEventListener("input", handleInput);
-    editable.removeEventListener("keydown", handleKeyDown);
-    editable.removeEventListener("blur", handleBlur);
-    editable.remove();
-  };
+  updateStyle();
 
-  const submit = (viaKeyboard = false) => {
+  const submitTextArea = (viaKeyboard: boolean) => {
     if (submitted) {
       return;
     }
     submitted = true;
-    const nextOriginalText = editable.value;
     cleanup();
-    onSubmit({ viaKeyboard, nextOriginalText });
+    onSubmit({
+      viaKeyboard,
+      nextOriginalText: editable.value,
+    });
   };
 
   const handleInput = () => {
-    onChange?.(editable.value);
-    updateWysiwygStyle();
+    const wrapped = element.autoResize
+      ? editable.value
+      : wrapText(
+          editable.value,
+          getFontString({
+            fontSize: element.fontSize,
+            fontFamily: element.fontFamily,
+          }) as FontString,
+          Math.max(element.width, 1),
+        );
+    onChange(editable.value);
+    if (wrapped !== undefined) {
+      editable.style.height = "auto";
+      editable.style.height = `${editable.scrollHeight}px`;
+    }
   };
 
   const handleKeyDown = (event: KeyboardEvent) => {
-    if (event.key === KEYS.ESCAPE) {
+    event.stopPropagation();
+    if (
+      event.key === KEYS.ESCAPE ||
+      (event[KEYS.CTRL_OR_CMD] && event.key === KEYS.ENTER)
+    ) {
       event.preventDefault();
-      event.stopPropagation();
-      submit(true);
-      return;
-    }
-    if (event.key === KEYS.ENTER && event[KEYS.CTRL_OR_CMD]) {
-      event.preventDefault();
-      event.stopPropagation();
-      submit(true);
-      return;
-    }
-    if (event.key === KEYS.TAB) {
-      event.preventDefault();
-      const start = editable.selectionStart;
-      const end = editable.selectionEnd;
-      editable.value =
-        editable.value.slice(0, start) + "\t" + editable.value.slice(end);
-      editable.selectionStart = editable.selectionEnd = start + 1;
-      handleInput();
+      submitTextArea(true);
     }
   };
 
   const handleBlur = () => {
-    // Allow interacting with color picker / style panel without losing editor focus unexpectedly
-    requestAnimationFrame(() => {
-      if (submitted) {
-        return;
-      }
-      const active = document.activeElement;
-      if (
-        app.state.openPopup ||
-        (active instanceof HTMLElement &&
-          (active.closest(".vd-properties-panel") ||
-            active.closest(".color-picker-container") ||
-            active.closest(".excalidraw__color-picker")))
-      ) {
-        return;
-      }
-      submit(false);
-    });
+    submitTextArea(false);
   };
 
-  const handleWindowPointerDown = (event: PointerEvent) => {
-    if (submitted) {
-      return;
-    }
-    const target = event.target as HTMLElement | null;
-    if (
-      target === editable ||
-      target?.closest(".vd-properties-panel") ||
-      target?.closest(".color-picker-container") ||
-      target?.closest(".excalidraw__color-picker")
-    ) {
-      return;
-    }
-    if (canvas.contains(target) || target === canvas) {
-      submit(false);
+  const stopWheelPropagation = (event: WheelEvent) => {
+    event.stopPropagation();
+  };
+
+  const cleanup = () => {
+    editable.removeEventListener("input", handleInput);
+    editable.removeEventListener("keydown", handleKeyDown);
+    editable.removeEventListener("blur", handleBlur);
+    editable.removeEventListener("wheel", stopWheelPropagation);
+    if (editable.parentNode) {
+      editable.parentNode.removeChild(editable);
     }
   };
 
   editable.addEventListener("input", handleInput);
   editable.addEventListener("keydown", handleKeyDown);
   editable.addEventListener("blur", handleBlur);
-  window.addEventListener("pointerdown", handleWindowPointerDown, true);
+  editable.addEventListener("wheel", stopWheelPropagation);
 
-  textEditorContainer.appendChild(editable);
-  updateWysiwygStyle();
-  editable.focus();
+  container.appendChild(editable);
 
-  if (autoSelect && editable.value.length > 0 && !initialCaretSceneCoords) {
-    editable.select();
-  } else if (editable.value.length > 0) {
-    editable.selectionStart = editable.value.length;
-    editable.selectionEnd = editable.value.length;
-  }
+  requestAnimationFrame(() => {
+    if (!submitted) {
+      editable.focus();
+      if (autoSelect && editable.value.length > 0) {
+        editable.select();
+      }
+    }
+  });
 
-  return () => submit(false);
+  return () => {
+    submitTextArea(false);
+  };
 };

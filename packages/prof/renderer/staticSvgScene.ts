@@ -385,46 +385,21 @@ const renderElementToSvg = (
       const wrapper = svgRoot.ownerDocument.createElementNS(SVG_NS, "g");
 
       const shapes = ShapeCache.generateElementShape(element, renderConfig);
-      const isNonSolidStroke =
-        element.strokeStyle === "dashed" || element.strokeStyle === "dotted";
       // always ordered as [background, stroke]
       for (const shape of shapes) {
         if (typeof shape === "string") {
           // stroke (SVGPathString)
-          const strokeColor = applyDarkModeFilter(
-            element.strokeColor,
-            renderConfig.theme === THEME.DARK,
+
+          const path = svgRoot.ownerDocument.createElementNS(SVG_NS, "path");
+          path.setAttribute(
+            "fill",
+            applyDarkModeFilter(
+              element.strokeColor,
+              renderConfig.theme === THEME.DARK,
+            ),
           );
-          if (isNonSolidStroke && element.points.length > 0) {
-            const path = svgRoot.ownerDocument.createElementNS(SVG_NS, "path");
-            const pts = element.points;
-            const dParts = [`M ${pts[0][0]} ${pts[0][1]}`];
-            for (let i = 1; i < pts.length; i++) {
-              dParts.push(`L ${pts[i][0]} ${pts[i][1]}`);
-            }
-            path.setAttribute("d", dParts.join(" "));
-            path.setAttribute("fill", "none");
-            path.setAttribute("stroke", strokeColor);
-            path.setAttribute(
-              "stroke-width",
-              `${Math.max(1.5, element.strokeWidth * 1.6)}`,
-            );
-            path.setAttribute("stroke-linecap", "round");
-            path.setAttribute("stroke-linejoin", "round");
-            path.setAttribute(
-              "stroke-dasharray",
-              element.strokeStyle === "dashed"
-                ? `${8 + element.strokeWidth * 2} ${8 + element.strokeWidth * 2}`
-                : `2 ${6 + element.strokeWidth * 2}`,
-            );
-            wrapper.appendChild(path);
-          } else {
-            const path = svgRoot.ownerDocument.createElementNS(SVG_NS, "path");
-            path.setAttribute("fill", strokeColor);
-            path.setAttribute("stroke", "none");
-            path.setAttribute("d", shape);
-            wrapper.appendChild(path);
-          }
+          path.setAttribute("d", shape);
+          wrapper.appendChild(path);
         } else {
           // background (Drawable)
 
@@ -454,9 +429,7 @@ const renderElementToSvg = (
           offsetY || 0
         }) rotate(${degree} ${cx} ${cy})`,
       );
-      if (!isNonSolidStroke) {
-        wrapper.setAttribute("stroke", "none");
-      }
+      wrapper.setAttribute("stroke", "none");
 
       const g = maybeWrapNodesInFrameClipPath(
         element,
@@ -653,25 +626,15 @@ const renderElementToSvg = (
         rect.setAttribute("rx", FRAME_STYLE.radius.toString());
         rect.setAttribute("ry", FRAME_STYLE.radius.toString());
 
-        const frameStrokeWidth =
-          element.strokeWidth || FRAME_STYLE.strokeWidth;
         rect.setAttribute("fill", "none");
         rect.setAttribute(
           "stroke",
           applyDarkModeFilter(
-            element.strokeColor || FRAME_STYLE.strokeColor,
+            FRAME_STYLE.strokeColor,
             renderConfig.theme === THEME.DARK,
           ),
         );
-        rect.setAttribute("stroke-width", `${frameStrokeWidth}`);
-        if (element.strokeStyle === "dashed") {
-          rect.setAttribute(
-            "stroke-dasharray",
-            `${8 + frameStrokeWidth} ${8 + frameStrokeWidth}`,
-          );
-        } else if (element.strokeStyle === "dotted") {
-          rect.setAttribute("stroke-dasharray", `2 ${6 + frameStrokeWidth}`);
-        }
+        rect.setAttribute("stroke-width", FRAME_STYLE.strokeWidth.toString());
 
         addToRoot(rect, element);
       }
@@ -714,18 +677,6 @@ const renderElementToSvg = (
             : element.textAlign === "right" || direction === "rtl"
             ? "end"
             : "start";
-        const textStrokeWidth = Number(
-          element.customData?.textStrokeWidth ?? 0,
-        );
-        const textStrokeColor =
-          element.customData?.textStrokeColor || element.strokeColor;
-        const textStrokeStyle =
-          element.customData?.textStrokeStyle || element.strokeStyle || "solid";
-        const fontWeight = element.customData?.fontWeight || "normal";
-        const fontStyle = element.customData?.fontStyle || "normal";
-        const textDecoration =
-          element.customData?.textDecoration || "none";
-
         for (let i = 0; i < lines.length; i++) {
           const text = svgRoot.ownerDocument.createElementNS(SVG_NS, "text");
           text.textContent = lines[i];
@@ -733,15 +684,6 @@ const renderElementToSvg = (
           text.setAttribute("y", `${i * lineHeightPx + verticalOffset}`);
           text.setAttribute("font-family", getFontFamilyString(element));
           text.setAttribute("font-size", `${element.fontSize}px`);
-          if (fontWeight !== "normal") {
-            text.setAttribute("font-weight", fontWeight);
-          }
-          if (fontStyle !== "normal") {
-            text.setAttribute("font-style", fontStyle);
-          }
-          if (textDecoration !== "none") {
-            text.setAttribute("text-decoration", textDecoration);
-          }
           text.setAttribute(
             "fill",
             applyDarkModeFilter(
@@ -749,29 +691,6 @@ const renderElementToSvg = (
               renderConfig.theme === THEME.DARK,
             ),
           );
-          if (textStrokeWidth > 0 && textStrokeColor !== "transparent") {
-            text.setAttribute(
-              "stroke",
-              applyDarkModeFilter(
-                textStrokeColor,
-                renderConfig.theme === THEME.DARK,
-              ),
-            );
-            text.setAttribute("stroke-width", `${textStrokeWidth * 2}`);
-            text.setAttribute("stroke-linejoin", "round");
-            text.setAttribute("paint-order", "stroke");
-            if (textStrokeStyle === "dashed") {
-              text.setAttribute(
-                "stroke-dasharray",
-                `${Math.max(4, textStrokeWidth * 2.5)} ${Math.max(3, textStrokeWidth * 1.5)}`,
-              );
-            } else if (textStrokeStyle === "dotted") {
-              text.setAttribute(
-                "stroke-dasharray",
-                `${Math.max(1, textStrokeWidth * 0.75)} ${Math.max(3, textStrokeWidth * 1.8)}`,
-              );
-            }
-          }
           text.setAttribute("text-anchor", textAnchor);
           text.setAttribute("style", "white-space: pre;");
           text.setAttribute("direction", direction);

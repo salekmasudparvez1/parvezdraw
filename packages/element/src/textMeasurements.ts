@@ -20,8 +20,7 @@ export const measureText = (
     // lines would be stripped from computation
     .map((x) => x || " ")
     .join("\n");
-  const fontSizeMatch = font.match(/(\d+(?:\.\d+)?)px/);
-  const fontSize = fontSizeMatch ? parseFloat(fontSizeMatch[1]) : parseFloat(font);
+  const fontSize = parseFloat(font);
   const height = getTextHeight(_text, fontSize, lineHeight);
   const width = getTextWidth(_text, font);
   return { width, height };

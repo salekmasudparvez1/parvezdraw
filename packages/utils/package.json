@@ -2,12 +2,47 @@
   "name": "@prof/utils",
   "version": "0.18.0",
   "type": "module",
-  "main": "./src/index.ts",
-  "module": "./src/index.ts",
+  "types": "./dist/types/utils/src/index.d.ts",
+  "main": "./dist/prod/index.js",
+  "module": "./dist/prod/index.js",
+  "exports": {
+    ".": {
+      "types": "./dist/types/utils/src/index.d.ts",
+      "development": "./dist/dev/index.js",
+      "production": "./dist/prod/index.js",
+      "default": "./dist/prod/index.js"
+    },
+    "./shape": {
+      "types": "./dist/types/utils/src/shape.d.ts",
+      "development": "./dist/dev/shape.js",
+      "production": "./dist/prod/shape.js",
+      "default": "./dist/prod/shape.js"
+    },
+    "./export": {
+      "types": "./dist/types/utils/src/export.d.ts",
+      "development": "./dist/dev/export.js",
+      "production": "./dist/prod/export.js",
+      "default": "./dist/prod/export.js"
+    },
+    "./*": {
+      "types": "./dist/types/utils/src/*.d.ts",
+      "development": "./dist/dev/index.js",
+      "production": "./dist/prod/index.js",
+      "default": "./dist/prod/index.js"
+    }
+  },
+  "files": [
+    "dist/*"
+  ],
+  "description": "Utility helpers for Parvez Draw",
   "license": "MIT",
+  "scripts": {
+    "gen:types": "rimraf types && tsc"
+  },
   "dependencies": {
     "@prof/common": "0.18.0",
     "@prof/element": "0.18.0",
-    "@prof/math": "0.18.0"
+    "@prof/math": "0.18.0",
+    "roughjs": "4.6.4"
   }
 }

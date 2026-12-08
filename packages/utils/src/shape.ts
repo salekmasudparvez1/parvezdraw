@@ -1,89 +1,118 @@
 import {
   curve,
   ellipse,
+  lineSegment,
   pointFrom,
   pointRotateRads,
+  pointsEqual,
   polygon,
-  polygonFromPoints,
 } from "@prof/math";
 
 import type {
   Curve,
   Ellipse,
   GlobalPoint,
+  LineSegment,
   LocalPoint,
   Polygon,
   Radians,
 } from "@prof/math";
+
 import type {
   ExcalidrawElement,
   ExcalidrawEllipseElement,
   ExcalidrawFreeDrawElement,
-  ExcalidrawLinearElement,
 } from "@prof/element/types";
+
 import type { Drawable, Op } from "roughjs/bin/core";
 
-export type GeometricShape<Point extends GlobalPoint | LocalPoint> =
+export type GeometricShape<Point extends GlobalPoint | LocalPoint = GlobalPoint> =
+  | {
+      type: "line";
+      data: LineSegment<Point>;
+    }
   | {
       type: "polygon";
       data: Polygon<Point>;
     }
   | {
-      type: "polyline";
-      data: [Point, Point][];
-    }
-  | {
-      type: "polycurve";
-      data: Curve<Point>[];
+      type: "curve";
+      data: Curve<Point>;
     }
   | {
       type: "ellipse";
       data: Ellipse<Point>;
+    }
+  | {
+      type: "polyline";
+      data: LineSegment<Point>[];
+    }
+  | {
+      type: "polycurve";
+      data: Curve<Point>[];
     };
 
-export const getCurvePathOps = (shape: Drawable): Op[] => {
-  for (const set of shape.sets) {
-    if (set.type === "path") {
-      return set.ops;
-    }
-  }
-  return shape.sets[0]?.ops ?? [];
+export const getCurvePathOps = (drawable: Drawable): Op[] => {
+  const pathSet = drawable.sets.find((set) => set.type === "path");
+  return pathSet ? pathSet.ops : drawable.sets[0]?.ops ?? [];
 };
 
 export const getPolygonShape = <Point extends GlobalPoint | LocalPoint>(
   element: ExcalidrawElement,
 ): GeometricShape<Point> => {
-  const { x, y, width, height, angle } = element;
+  const { angle, width, height, x, y } = element;
   const cx = x + width / 2;
   const cy = y + height / 2;
   const center = pointFrom<Point>(cx, cy);
 
   if (element.type === "diamond") {
-    const points = [
+    const top = pointRotateRads(
       pointFrom<Point>(cx, y),
+      center,
+      angle as Radians,
+    );
+    const right = pointRotateRads(
       pointFrom<Point>(x + width, cy),
+      center,
+      angle as Radians,
+    );
+    const bottom = pointRotateRads(
       pointFrom<Point>(cx, y + height),
+      center,
+      angle as Radians,
+    );
+    const left = pointRotateRads(
       pointFrom<Point>(x, cy),
-    ].map((p) => pointRotateRads(p, center, angle));
+      center,
+      angle as Radians,
+    );
 
     return {
       type: "polygon",
-      data: polygonFromPoints(points) as Polygon<Point>,
+      data: polygon(top, right, bottom, left),
     };
   }
 
-  const nw = pointRotateRads(pointFrom<Point>(x, y), center, angle);
-  const ne = pointRotateRads(pointFrom<Point>(x + width, y), center, angle);
+  const nw = pointRotateRads(pointFrom<Point>(x, y), center, angle as Radians);
+  const ne = pointRotateRads(
+    pointFrom<Point>(x + width, y),
+    center,
+    angle as Radians,
+  );
   const se = pointRotateRads(
     pointFrom<Point>(x + width, y + height),
     center,
-    angle,
+    angle as Radians,
   );
-  const sw = pointRotateRads(pointFrom<Point>(x, y + height), center, angle);
+  const sw = pointRotateRads(
+    pointFrom<Point>(x, y + height),
+    center,
+    angle as Radians,
+  );
 
   return {
     type: "polygon",
-    data: polygon(nw, ne, se, sw) as Polygon<Point>,
+    data: polygon(nw, ne, se, sw),
   };
 };
 
@@ -100,107 +129,181 @@ export const getEllipseShape = <Point extends GlobalPoint | LocalPoint>(
   };
 };
 
-export const getFreedrawShape = <Point extends GlobalPoint | LocalPoint>(
-  element: ExcalidrawFreeDrawElement,
-  center: Point,
-  isClosed = false,
-): GeometricShape<Point> => {
-  const pts = element.points.map((p) =>
-    pointRotateRads(
-      pointFrom<Point>(element.x + p[0], element.y + p[1]),
-      center,
-      element.angle as Radians,
-    ),
-  );
-
-  if (isClosed && pts.length > 2) {
-    return {
-      type: "polygon",
-      data: polygonFromPoints(pts) as Polygon<Point>,
-    };
-  }
-
-  const segments: [Point, Point][] = [];
-  for (let i = 0; i < pts.length - 1; i++) {
-    segments.push([pts[i], pts[i + 1]]);
-  }
-  return {
-    type: "polyline",
-    data: segments,
-  };
-};
-
 const opsToCurves = <Point extends GlobalPoint | LocalPoint>(
-  shape: Drawable,
-  origin: Point,
+  ops: Op[],
+  offset: Point,
   angle: Radians,
   center: Point,
 ): Curve<Point>[] => {
-  const ops = getCurvePathOps(shape);
   const curves: Curve<Point>[] = [];
-  let current = pointFrom<Point>(origin[0], origin[1]);
+  let current = pointFrom<Point>(offset[0], offset[1]);
 
-  const toGlobal = (lx: number, ly: number) =>
+  const toGlobal = (dataX: number, dataY: number): Point =>
     pointRotateRads(
-      pointFrom<Point>(origin[0] + lx, origin[1] + ly),
+      pointFrom<Point>(offset[0] + dataX, offset[1] + dataY),
       center,
       angle,
     );
 
   for (const op of ops) {
-    if (op.op === "move") {
+    if (op.op === "move" && op.data.length >= 2) {
       current = toGlobal(op.data[0], op.data[1]);
-    } else if (op.op === "lineTo") {
-      const end = toGlobal(op.data[0], op.data[1]);
-      curves.push(curve(current, current, end, end));
-      current = end;
-    } else if (op.op === "bcurveTo") {
+    } else if (op.op === "bcurveTo" && op.data.length >= 6) {
       const cp1 = toGlobal(op.data[0], op.data[1]);
       const cp2 = toGlobal(op.data[2], op.data[3]);
       const end = toGlobal(op.data[4], op.data[5]);
       curves.push(curve(current, cp1, cp2, end));
       current = end;
+    } else if (op.op === "lineTo" && op.data.length >= 2) {
+      const next = toGlobal(op.data[0], op.data[1]);
+      curves.push(curve(current, current, next, next));
+      current = next;
     }
   }
 
   return curves;
 };
 
-export const getCurveShape = <Point extends GlobalPoint | LocalPoint>(
-  roughShape: Drawable,
-  origin: Point,
+const opsToSegments = <Point extends GlobalPoint | LocalPoint>(
+  ops: Op[],
+  offset: Point,
   angle: Radians,
   center: Point,
+): LineSegment<Point>[] => {
+  const segments: LineSegment<Point>[] = [];
+  let current = pointRotateRads(offset, center, angle);
+
+  const toGlobal = (dataX: number, dataY: number): Point =>
+    pointRotateRads(
+      pointFrom<Point>(offset[0] + dataX, offset[1] + dataY),
+      center,
+      angle,
+    );
+
+  for (const op of ops) {
+    if (op.op === "move" && op.data.length >= 2) {
+      current = toGlobal(op.data[0], op.data[1]);
+    } else if (op.op === "lineTo" && op.data.length >= 2) {
+      const next = toGlobal(op.data[0], op.data[1]);
+      segments.push(lineSegment(current, next));
+      current = next;
+    } else if (op.op === "bcurveTo" && op.data.length >= 6) {
+      const next = toGlobal(op.data[4], op.data[5]);
+      segments.push(lineSegment(current, next));
+      current = next;
+    }
+  }
+
+  return segments;
+};
+
+export const getCurveShape = <Point extends GlobalPoint | LocalPoint>(
+  roughShape: Drawable,
+  startingPoint: Point,
+  angle: Radians,
+  center: GlobalPoint,
 ): GeometricShape<Point> => {
+  const ops = getCurvePathOps(roughShape);
+  const centerPoint = pointFrom<Point>(center[0], center[1]);
+  const hasBezier = ops.some((op) => op.op === "bcurveTo");
+
+  if (hasBezier) {
+    return {
+      type: "polycurve",
+      data: opsToCurves(ops, startingPoint, angle, centerPoint),
+    };
+  }
+
   return {
-    type: "polycurve",
-    data: opsToCurves(roughShape, origin, angle, center),
+    type: "polyline",
+    data: opsToSegments(ops, startingPoint, angle, centerPoint),
   };
 };
 
 export const getClosedCurveShape = <Point extends GlobalPoint | LocalPoint>(
-  element: ExcalidrawLinearElement,
+  element: ExcalidrawElement,
   roughShape: Drawable,
-  origin: Point,
+  startingPoint: Point,
   angle: Radians,
-  center: Point,
+  center: GlobalPoint,
 ): GeometricShape<Point> => {
-  const curves = opsToCurves(roughShape, origin, angle, center);
-  if (curves.length > 0) {
+  const ops = getCurvePathOps(roughShape);
+  const centerPoint = pointFrom<Point>(center[0], center[1]);
+  const hasBezier = ops.some((op) => op.op === "bcurveTo");
+
+  if (hasBezier) {
+    const curves = opsToCurves(ops, startingPoint, angle, centerPoint);
+    if (curves.length > 0) {
+      const first = curves[0][0];
+      const last = curves[curves.length - 1][3];
+      if (!pointsEqual(first, last)) {
+        curves.push(curve(last, last, first, first));
+      }
+    }
     return {
       type: "polycurve",
       data: curves,
     };
   }
-  const pts = element.points.map((p) =>
+
+  const polyPoints: Point[] = [];
+  if ("points" in element && Array.isArray(element.points)) {
+    for (const pt of element.points) {
+      polyPoints.push(
+        pointRotateRads(
+          pointFrom<Point>(element.x + pt[0], element.y + pt[1]),
+          centerPoint,
+          angle,
+        ),
+      );
+    }
+  }
+
+  if (polyPoints.length > 0) {
+    return {
+      type: "polygon",
+      data: polygon(...polyPoints),
+    };
+  }
+
+  return {
+    type: "polyline",
+    data: opsToSegments(ops, startingPoint, angle, centerPoint),
+  };
+};
+
+export const getFreedrawShape = <Point extends GlobalPoint | LocalPoint>(
+  element: ExcalidrawFreeDrawElement,
+  center: GlobalPoint,
+  isClosed: boolean,
+): GeometricShape<Point> => {
+  const centerPoint = pointFrom<Point>(center[0], center[1]);
+  const globalPoints = element.points.map((pt) =>
     pointRotateRads(
-      pointFrom<Point>(origin[0] + p[0], origin[1] + p[1]),
-      center,
-      angle,
+      pointFrom<Point>(element.x + pt[0], element.y + pt[1]),
+      centerPoint,
+      element.angle,
     ),
   );
+
+  if (isClosed && globalPoints.length >= 3) {
+    return {
+      type: "polygon",
+      data: polygon(...globalPoints),
+    };
+  }
+
+  const segments: LineSegment<Point>[] = [];
+  for (let i = 0; i < globalPoints.length - 1; i++) {
+    segments.push(lineSegment(globalPoints[i], globalPoints[i + 1]));
+  }
+
+  if (segments.length === 0 && globalPoints.length === 1) {
+    segments.push(lineSegment(globalPoints[0], globalPoints[0]));
+  }
+
   return {
-    type: "polygon",
-    data: polygonFromPoints(pts) as Polygon<Point>,
+    type: "polyline",
+    data: segments,
   };
 };

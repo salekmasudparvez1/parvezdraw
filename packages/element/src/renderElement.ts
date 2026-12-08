@@ -95,10 +95,7 @@ const getCanvasPadding = (element: ExcalidrawElement) => {
     case "freedraw":
       return element.strokeWidth * 12;
     case "text":
-      return (
-        element.fontSize / 2 +
-        Number(element.customData?.textStrokeWidth ?? 0) * 2
-      );
+      return element.fontSize / 2;
     case "arrow":
       if (element.endArrowhead || element.endArrowhead) {
         return 40;
@@ -353,61 +350,14 @@ const drawElementOnCanvas = (
       context.save();
 
       const shapes = ShapeCache.generateElementShape(element, renderConfig);
-      const isNonSolidStroke =
-        element.strokeStyle === "dashed" || element.strokeStyle === "dotted";
 
       for (const shape of shapes) {
         if (typeof shape === "string") {
-          if (isNonSolidStroke) {
-            const strokeColor = applyDarkModeFilter(
-              element.strokeColor,
-              renderConfig.theme === THEME.DARK,
-            );
-            const points = element.points;
-            if (points.length === 1) {
-              context.fillStyle = strokeColor;
-              context.beginPath();
-              context.arc(
-                points[0][0],
-                points[0][1],
-                Math.max(1, element.strokeWidth),
-                0,
-                Math.PI * 2,
-              );
-              context.fill();
-            } else if (points.length > 1) {
-              context.strokeStyle = strokeColor;
-              context.lineWidth = Math.max(1.5, element.strokeWidth * 1.6);
-              context.lineCap = "round";
-              context.lineJoin = "round";
-              context.setLineDash(
-                element.strokeStyle === "dashed"
-                  ? [8 + element.strokeWidth * 2, 8 + element.strokeWidth * 2]
-                  : [2, 6 + element.strokeWidth * 2],
-              );
-              context.beginPath();
-              context.moveTo(points[0][0], points[0][1]);
-              for (let i = 1; i < points.length - 1; i++) {
-                const midX = (points[i][0] + points[i + 1][0]) / 2;
-                const midY = (points[i][1] + points[i + 1][1]) / 2;
-                context.quadraticCurveTo(
-                  points[i][0],
-                  points[i][1],
-                  midX,
-                  midY,
-                );
-              }
-              const last = points[points.length - 1];
-              context.lineTo(last[0], last[1]);
-              context.stroke();
-            }
-          } else {
-            context.fillStyle = applyDarkModeFilter(
-              element.strokeColor,
-              renderConfig.theme === THEME.DARK,
-            );
-            context.fill(new Path2D(shape));
-          }
+          context.fillStyle = applyDarkModeFilter(
+            element.strokeColor,
+            renderConfig.theme === THEME.DARK,
+          );
+          context.fill(new Path2D(shape));
         } else {
           rc.draw(shape);
         }
@@ -563,65 +513,12 @@ const drawElementOnCanvas = (
           lineHeightPx,
         );
 
-        const textStrokeWidth = Number(
-          element.customData?.textStrokeWidth ?? 0,
-        );
-        const textStrokeColor =
-          element.customData?.textStrokeColor || element.strokeColor;
-        const textStrokeStyle =
-          element.customData?.textStrokeStyle || element.strokeStyle || "solid";
-        const isUnderline =
-          element.customData?.textDecoration === "underline";
-
         for (let index = 0; index < lines.length; index++) {
-          const line = lines[index];
-          const lineY = index * lineHeightPx + verticalOffset;
-
-          if (textStrokeWidth > 0 && textStrokeColor !== "transparent") {
-            context.save();
-            context.lineJoin = "round";
-            context.lineCap = "round";
-            context.miterLimit = 2;
-            context.lineWidth = textStrokeWidth * 2;
-            context.strokeStyle = applyDarkModeFilter(
-              textStrokeColor,
-              renderConfig.theme === THEME.DARK,
-            );
-            if (textStrokeStyle === "dashed") {
-              context.setLineDash([
-                Math.max(4, textStrokeWidth * 2.5),
-                Math.max(3, textStrokeWidth * 1.5),
-              ]);
-            } else if (textStrokeStyle === "dotted") {
-              context.setLineDash([
-                Math.max(1, textStrokeWidth * 0.75),
-                Math.max(3, textStrokeWidth * 1.8),
-              ]);
-            }
-            context.strokeText(line, horizontalOffset, lineY);
-            context.restore();
-          }
-
-          context.fillText(line, horizontalOffset, lineY);
-
-          if (isUnderline && line.length > 0) {
-            const textMetricsWidth = context.measureText(line).width;
-            const startX =
-              element.textAlign === "center"
-                ? horizontalOffset - textMetricsWidth / 2
-                : element.textAlign === "right"
-                ? horizontalOffset - textMetricsWidth
-                : horizontalOffset;
-            const underlineY = lineY + Math.max(2, element.fontSize * 0.12);
-            context.save();
-            context.strokeStyle = context.fillStyle;
-            context.lineWidth = Math.max(1, element.fontSize * 0.06);
-            context.beginPath();
-            context.moveTo(startX, underlineY);
-            context.lineTo(startX + textMetricsWidth, underlineY);
-            context.stroke();
-            context.restore();
-          }
+          context.fillText(
+            lines[index],
+            horizontalOffset,
+            index * lineHeightPx + verticalOffset,
+          );
         }
         context.restore();
         if (shouldTemporarilyAttach) {
@@ -848,24 +745,11 @@ export const renderElement = (
         );
         context.fillStyle = "rgba(0, 0, 200, 0.04)";
 
-        const frameStrokeWidth =
-          element.strokeWidth || FRAME_STYLE.strokeWidth;
-        context.lineWidth = frameStrokeWidth / appState.zoom.value;
+        context.lineWidth = FRAME_STYLE.strokeWidth / appState.zoom.value;
         context.strokeStyle = applyDarkModeFilter(
-          element.strokeColor || FRAME_STYLE.strokeColor,
+          FRAME_STYLE.strokeColor,
           appState.theme === THEME.DARK,
         );
-        if (element.strokeStyle === "dashed") {
-          context.setLineDash([
-            (8 + frameStrokeWidth) / appState.zoom.value,
-            (8 + frameStrokeWidth) / appState.zoom.value,
-          ]);
-        } else if (element.strokeStyle === "dotted") {
-          context.setLineDash([
-            2 / appState.zoom.value,
-            (6 + frameStrokeWidth) / appState.zoom.value,
-          ]);
-        }
 
         // TODO change later to only affect AI frames
         if (isMagicFrameElement(element)) {

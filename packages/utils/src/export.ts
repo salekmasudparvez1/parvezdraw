@@ -1,68 +1,108 @@
 import {
-  COLOR_PALETTE,
   DEFAULT_EXPORT_PADDING,
+  EXPORT_DATA_TYPES,
   MIME_TYPES,
-  cloneJSON,
 } from "@prof/common";
-import { getCommonBounds, getNonDeletedElements } from "@prof/element";
+
 import { getDefaultAppState } from "@prof/core/appState";
-import {
-  copyBlobToClipboardAsPng,
-  copyTextToSystemClipboard,
-} from "@prof/core/clipboard";
+import { copyTextToSystemClipboard } from "@prof/core/clipboard";
 import { canvasToBlob } from "@prof/core/data/blob";
-import { restoreAppState, restoreElements } from "@prof/core/data/restore";
+import { serializeAsJSON } from "@prof/core/data/json";
 import {
-  exportToCanvas as _exportToCanvas,
-  exportToSvg as _exportToSvg,
+  exportToCanvas as sceneExportToCanvas,
+  exportToSvg as sceneExportToSvg,
 } from "@prof/core/scene/export";
 
 import type {
-  ExcalidrawElement,
   ExcalidrawFrameLikeElement,
   NonDeleted,
+  NonDeletedExcalidrawElement,
 } from "@prof/element/types";
+
 import type { AppState, BinaryFiles } from "@prof/core/types";
+
+export interface ExportToCanvasOpts {
+  elements: readonly NonDeletedExcalidrawElement[];
+  appState?: Partial<AppState>;
+  files: BinaryFiles | null;
+  maxWidthOrHeight?: number;
+  exportPadding?: number;
+  exportingFrame?: NonDeleted<ExcalidrawFrameLikeElement> | null;
+  getDimensions?: (
+    width: number,
+    height: number,
+  ) => { width: number; height: number; scale?: number };
+}
+
+export interface ExportToSvgOpts {
+  elements: readonly NonDeletedExcalidrawElement[];
+  appState?: Partial<AppState>;
+  files: BinaryFiles | null;
+  exportPadding?: number;
+  renderEmbeddables?: boolean;
+  exportingFrame?: NonDeleted<ExcalidrawFrameLikeElement> | null;
+  skipInliningFonts?: true;
+  reuseImages?: boolean;
+}
+
+export interface ExportToBlobOpts extends ExportToCanvasOpts {
+  mimeType?: string;
+  quality?: number;
+}
+
+export interface ExportToClipboardOpts extends ExportToCanvasOpts {
+  type: "png" | "svg" | "json";
+  mimeType?: string;
+  quality?: number;
+}
 
 export const exportToCanvas = async ({
   elements,
   appState,
   files,
   maxWidthOrHeight,
-  getDimensions,
   exportPadding = DEFAULT_EXPORT_PADDING,
-  exportingFrame = null,
-}: {
-  elements: readonly ExcalidrawElement[];
-  appState?: Partial<AppState> | null;
-  files: BinaryFiles | null;
-  maxWidthOrHeight?: number;
-  getDimensions?: (
-    width: number,
-    height: number,
-  ) => { width: number; height: number; scale?: number };
-  exportPadding?: number;
-  exportingFrame?: NonDeleted<ExcalidrawFrameLikeElement> | null;
-}): Promise<HTMLCanvasElement> => {
-  const restoredElements = restoreElements(elements, null);
-  const restoredAppState = restoreAppState(appState ?? undefined, null);
-  const nonDeleted = getNonDeletedElements(restoredElements);
-
+  exportingFrame,
+  getDimensions,
+}: ExportToCanvasOpts): Promise<HTMLCanvasElement> => {
   const defaultAppState = getDefaultAppState();
   const mergedAppState: AppState = {
     ...defaultAppState,
-    ...restoredAppState,
-    exportBackground:
-      appState?.exportBackground ?? defaultAppState.exportBackground,
-    exportWithDarkMode:
-      appState?.exportWithDarkMode ?? defaultAppState.exportWithDarkMode,
-    exportScale: appState?.exportScale ?? 1,
-    viewBackgroundColor:
-      appState?.viewBackgroundColor ?? COLOR_PALETTE.white,
+    offsetTop: 0,
+    offsetLeft: 0,
+    width: 0,
+    height: 0,
+    ...appState,
   };
 
-  return _exportToCanvas(
-    nonDeleted,
+  const createCanvas = (width: number, height: number) => {
+    const canvas = document.createElement("canvas");
+    let scale = mergedAppState.exportScale || 1;
+    let targetWidth = width * scale;
+    let targetHeight = height * scale;
+
+    if (getDimensions) {
+      const dims = getDimensions(width, height);
+      targetWidth = dims.width;
+      targetHeight = dims.height;
+      scale = dims.scale ?? (width > 0 ? dims.width / width : 1);
+    } else if (maxWidthOrHeight && Math.max(width, height) > 0) {
+      const maxDim = Math.max(width, height);
+      if (maxDim * scale > maxWidthOrHeight || maxWidthOrHeight > 0) {
+        scale = Math.min(scale, maxWidthOrHeight / maxDim);
+        targetWidth = Math.max(1, Math.round(width * scale));
+        targetHeight = Math.max(1, Math.round(height * scale));
+      }
+    }
+
+    canvas.width = Math.max(1, targetWidth);
+    canvas.height = Math.max(1, targetHeight);
+
+    return { canvas, scale };
+  };
+
+  return sceneExportToCanvas(
+    elements,
     mergedAppState,
     files || {},
     {
@@ -71,94 +111,37 @@ export const exportToCanvas = async ({
       viewBackgroundColor: mergedAppState.viewBackgroundColor,
       exportingFrame,
     },
-    (width, height) => {
-      const canvas = document.createElement("canvas");
-      if (maxWidthOrHeight) {
-        if (width <= 0 || height <= 0) {
-          canvas.width = 1;
-          canvas.height = 1;
-          return { canvas, scale: 1 };
-        }
-        const maxSide = Math.max(width, height);
-        const scale = Math.min(1, maxWidthOrHeight / maxSide);
-        canvas.width = Math.max(1, Math.floor(width * scale));
-        canvas.height = Math.max(1, Math.floor(height * scale));
-        return { canvas, scale };
-      }
-      if (getDimensions) {
-        const dims = getDimensions(width, height);
-        const scale = dims.scale ?? 1;
-        canvas.width = dims.width;
-        canvas.height = dims.height;
-        return { canvas, scale };
-      }
-      const scale = mergedAppState.exportScale || 1;
-      canvas.width = Math.max(1, Math.floor(width * scale));
-      canvas.height = Math.max(1, Math.floor(height * scale));
-      return { canvas, scale };
-    },
+    createCanvas,
   );
-};
-
-export const exportToBlob = async (opts: {
-  elements: readonly ExcalidrawElement[];
-  appState?: Partial<AppState> | null;
-  files: BinaryFiles | null;
-  mimeType?: string;
-  quality?: number;
-  maxWidthOrHeight?: number;
-  getDimensions?: (
-    width: number,
-    height: number,
-  ) => { width: number; height: number; scale?: number };
-  exportPadding?: number;
-  exportingFrame?: NonDeleted<ExcalidrawFrameLikeElement> | null;
-}): Promise<Blob> => {
-  const { mimeType = MIME_TYPES.png, quality } = opts;
-
-  if (mimeType === MIME_TYPES.svg) {
-    const svg = await exportToSvg(opts);
-    const svgString = new XMLSerializer().serializeToString(svg);
-    return new Blob([svgString], { type: MIME_TYPES.svg });
-  }
-
-  const canvas = await exportToCanvas(opts);
-  return await canvasToBlob(canvas, mimeType, quality);
 };
 
 export const exportToSvg = async ({
   elements,
-  appState = getDefaultAppState(),
-  files = {},
+  appState,
+  files,
   exportPadding = DEFAULT_EXPORT_PADDING,
   renderEmbeddables = false,
   exportingFrame = null,
   skipInliningFonts,
   reuseImages,
-}: {
-  elements: readonly ExcalidrawElement[];
-  appState?: Partial<AppState> | null;
-  files: BinaryFiles | null;
-  exportPadding?: number;
-  renderEmbeddables?: boolean;
-  exportingFrame?: NonDeleted<ExcalidrawFrameLikeElement> | null;
-  skipInliningFonts?: true;
-  reuseImages?: boolean;
-}): Promise<SVGSVGElement> => {
-  const restoredElements = restoreElements(cloneJSON(elements), null);
-  const restoredAppState = restoreAppState(appState ?? undefined, null);
-  const nonDeleted = getNonDeletedElements(restoredElements);
+}: ExportToSvgOpts): Promise<SVGSVGElement> => {
+  const defaultAppState = getDefaultAppState();
+  const mergedAppState: AppState = {
+    ...defaultAppState,
+    offsetTop: 0,
+    offsetLeft: 0,
+    width: 0,
+    height: 0,
+    ...appState,
+  };
 
-  return _exportToSvg(
-    nonDeleted,
+  return sceneExportToSvg(
+    elements,
     {
-      ...restoredAppState,
+      ...mergedAppState,
       exportPadding,
-      exportBackground: appState?.exportBackground ?? true,
-      viewBackgroundColor:
-        appState?.viewBackgroundColor ?? COLOR_PALETTE.white,
     },
-    files || {},
+    files,
     {
       renderEmbeddables,
       exportingFrame,
@@ -168,33 +151,72 @@ export const exportToSvg = async ({
   );
 };
 
+export const exportToBlob = async (
+  opts: ExportToBlobOpts,
+): Promise<Blob> => {
+  const canvas = await exportToCanvas(opts);
+  const { mimeType = MIME_TYPES.png, quality } = opts;
+
+  if (mimeType === MIME_TYPES.png && quality == null) {
+    return canvasToBlob(canvas);
+  }
+
+  return new Promise<Blob>((resolve, reject) => {
+    canvas.toBlob(
+      (blob) => {
+        if (!blob) {
+          reject(new Error("Couldn't export canvas to blob"));
+          return;
+        }
+        resolve(blob);
+      },
+      mimeType,
+      quality,
+    );
+  });
+};
+
 export const exportToClipboard = async (
-  opts: Parameters<typeof exportToBlob>[0] & {
-    type: "png" | "svg" | "json";
-  },
+  opts: ExportToClipboardOpts,
 ): Promise<void> => {
   if (opts.type === "svg") {
     const svg = await exportToSvg(opts);
-    const svgString = new XMLSerializer().serializeToString(svg);
-    await copyTextToSystemClipboard(svgString);
+    const serialized = new XMLSerializer().serializeToString(svg);
+    await copyTextToSystemClipboard(serialized);
     return;
   }
 
   if (opts.type === "json") {
-    await copyTextToSystemClipboard(
-      JSON.stringify({
-        type: "excalidraw",
-        version: 2,
-        elements: opts.elements,
-        appState: opts.appState,
-        files: opts.files,
-      }),
+    const defaultAppState = getDefaultAppState();
+    const json = serializeAsJSON(
+      opts.elements,
+      {
+        ...defaultAppState,
+        ...opts.appState,
+      },
+      opts.files || {},
+      "local",
     );
+    await copyTextToSystemClipboard(json);
     return;
   }
 
-  const blob = await exportToBlob({ ...opts, mimeType: MIME_TYPES.png });
-  await copyBlobToClipboardAsPng(blob);
+  const blob = await exportToBlob(opts);
+  if ("ClipboardItem" in window && navigator.clipboard?.write) {
+    await navigator.clipboard.write([
+      new window.ClipboardItem({
+        [blob.type || MIME_TYPES.png]: blob,
+      }),
+    ]);
+  } else {
+    const defaultAppState = getDefaultAppState();
+    await copyTextToSystemClipboard(
+      JSON.stringify({
+        type: EXPORT_DATA_TYPES.excalidrawClipboard,
+        elements: opts.elements,
+        appState: { ...defaultAppState, ...opts.appState },
+        files: opts.files || {},
+      }),
+    );
+  }
 };
-
-export { getCommonBounds };

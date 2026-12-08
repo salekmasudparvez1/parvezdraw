@@ -1,9 +1,7 @@
 {
   "compilerOptions": {
-    "rootDir": "./",
-    "target": "ESNext",
-    "lib": ["dom", "dom.iterable", "esnext"],
-    "types": ["vitest/globals", "@testing-library/jest-dom"],
+    "target": "ES2022",
+    "lib": ["DOM", "DOM.Iterable", "ESNext"],
     "allowJs": true,
     "skipLibCheck": true,
     "esModuleInterop": true,
@@ -21,20 +19,22 @@
     "paths": {
       "@prof/common": ["./packages/common/src/index.ts"],
       "@prof/common/*": ["./packages/common/src/*"],
-      "@prof/core": ["./packages/prof/index.tsx"],
-      "@prof/core/*": ["./packages/prof/*"],
       "@prof/element": ["./packages/element/src/index.ts"],
       "@prof/element/*": ["./packages/element/src/*"],
-      "@prof/fractional-indexing": ["./packages/fractional-indexing/src/index.ts"],
-      "@prof/fractional-indexing/*": ["./packages/fractional-indexing/src/*"],
-      "@prof/laser-pointer": ["./packages/laser-pointer/src/index.ts"],
-      "@prof/laser-pointer/*": ["./packages/laser-pointer/src/*"],
+      "@prof/core": ["./packages/prof/index.tsx"],
+      "@prof/core/*": ["./packages/prof/*"],
       "@prof/math": ["./packages/math/src/index.ts"],
       "@prof/math/*": ["./packages/math/src/*"],
       "@prof/utils": ["./packages/utils/src/index.ts"],
-      "@prof/utils/*": ["./packages/utils/src/*"]
+      "@prof/utils/*": ["./packages/utils/src/*"],
+      "@prof/fractional-indexing": ["./packages/fractional-indexing/src/index.ts"],
+      "@prof/laser-pointer": ["./packages/laser-pointer/src/index.ts"],
+      "@excalidraw/fractional-indexing": ["./packages/fractional-indexing/src/index.ts"],
+      "@excalidraw/fractional-indexing/*": ["./packages/fractional-indexing/src/*"],
+      "@excalidraw/laser-pointer": ["./packages/laser-pointer/src/index.ts"],
+      "@excalidraw/laser-pointer/*": ["./packages/laser-pointer/src/*"]
     }
   },
-  "include": ["packages", "excalidraw-app"],
-  "exclude": ["examples", "dist", "types", "tests"]
+  "include": ["excalidraw-app/**/*", "packages/**/*"],
+  "exclude": ["node_modules", "**/dist", "**/build", "**/*.test.*", "**/tests/**"]
 }

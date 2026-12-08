@@ -25,7 +25,6 @@ import {
   MicOff,
   Circle,
   Pencil,
-  SlidersHorizontal,
 } from "lucide-react";
 import { motion, AnimatePresence } from "framer-motion";
 import type { Theme } from "@prof/element/types";
@@ -62,8 +61,6 @@ interface TopBarProps {
   audioEnabled?: boolean;
   onToggleAudio?: () => void;
   recordingTime?: string;
-  propertiesOpen?: boolean;
-  onPropertiesToggle?: () => void;
 }
 
 export const TopBar: React.FC<TopBarProps> = ({
@@ -98,8 +95,6 @@ export const TopBar: React.FC<TopBarProps> = ({
   audioEnabled = true,
   onToggleAudio,
   recordingTime = "00:00",
-  propertiesOpen = true,
-  onPropertiesToggle,
 }) => {
   const isDark = theme === "dark";
   const [fileMenuOpen, setFileMenuOpen] = useState(false);
@@ -300,18 +295,6 @@ export const TopBar: React.FC<TopBarProps> = ({
         </button>
 
         <div className="vd-divider--vertical" />
-
-        {/* Properties Panel Toggle */}
-        {onPropertiesToggle && (
-          <button
-            className={`vd-btn vd-btn--ghost vd-btn--sm ${propertiesOpen ? "vd-btn--active" : ""}`}
-            onClick={onPropertiesToggle}
-            title="Toggle Properties Panel"
-          >
-            <SlidersHorizontal size={14} />
-            <span>Properties</span>
-          </button>
-        )}
 
         {/* Theme */}
         <button className="vd-btn vd-btn--icon vd-btn--ghost" onClick={onThemeToggle} title={`Switch to ${isDark ? "light" : "dark"} mode`}>

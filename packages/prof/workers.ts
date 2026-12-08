@@ -1,86 +1,76 @@
 import { WorkerUrlNotDefinedError } from "./errors";
 
-type QueuedTask<TData, TResult> = {
-  data: TData;
-  options?: StructuredSerializeOptions;
-  resolve: (value: TResult) => void;
-  reject: (reason?: unknown) => void;
-};
-
-export class WorkerPool<TData = unknown, TResult = unknown> {
+export class WorkerPool<TData, TResult> {
   private worker: Worker;
-  private queue: QueuedTask<TData, TResult>[] = [];
-  private activeTask: QueuedTask<TData, TResult> | null = null;
+  private queue: Array<{
+    data: TData;
+    transfer?: Transferable[];
+    resolve: (value: TResult) => void;
+    reject: (reason?: unknown) => void;
+  }> = [];
+  private activeTask: {
+    resolve: (value: TResult) => void;
+    reject: (reason?: unknown) => void;
+  } | null = null;
 
-  private constructor(workerUrl: URL) {
-    this.worker = new Worker(workerUrl, { type: "module" });
+  private constructor(worker: Worker) {
+    this.worker = worker;
     this.worker.onmessage = (event: MessageEvent<TResult>) => {
       const task = this.activeTask;
       this.activeTask = null;
-      if (task) {
-        task.resolve(event.data);
-      }
-      this.drainQueue();
+      task?.resolve(event.data);
+      this.drain();
     };
     this.worker.onerror = (error) => {
       const task = this.activeTask;
       this.activeTask = null;
-      if (task) {
-        task.reject(error);
-      }
-      this.drainQueue();
+      task?.reject(error);
+      this.drain();
     };
   }
 
-  public static async create<TData = unknown, TResult = unknown>(
-    workerUrl?: URL,
-  ): Promise<WorkerPool<TData, TResult>> {
+  static create<TData, TResult>(
+    workerUrl: URL | string | undefined,
+  ): WorkerPool<TData, TResult> {
     if (!workerUrl) {
-      throw new WorkerUrlNotDefinedError();
+      throw new WorkerUrlNotDefinedError("Worker URL is not defined");
     }
-    return new WorkerPool<TData, TResult>(workerUrl);
+    const worker = new Worker(workerUrl, { type: "module" });
+    return new WorkerPool<TData, TResult>(worker);
   }
 
-  public postMessage(
-    data: TData,
-    options?: StructuredSerializeOptions,
-  ): Promise<TResult> {
-    return new Promise<TResult>((resolve, reject) => {
-      this.queue.push({ data, options, resolve, reject });
-      this.drainQueue();
-    });
-  }
-
-  private drainQueue() {
+  private drain() {
     if (this.activeTask || this.queue.length === 0) {
       return;
     }
-
-    const nextTask = this.queue.shift()!;
-    this.activeTask = nextTask;
-
-    try {
-      if (nextTask.options) {
-        this.worker.postMessage(nextTask.data, nextTask.options);
-      } else {
-        this.worker.postMessage(nextTask.data);
-      }
-    } catch (error) {
-      this.activeTask = null;
-      nextTask.reject(error);
-      this.drainQueue();
+    const next = this.queue.shift()!;
+    this.activeTask = {
+      resolve: next.resolve,
+      reject: next.reject,
+    };
+    if (next.transfer && next.transfer.length > 0) {
+      this.worker.postMessage(next.data, next.transfer);
+    } else {
+      this.worker.postMessage(next.data);
     }
   }
 
-  public terminate() {
+  postMessage(
+    data: TData,
+    options?: { transfer?: Transferable[] },
+  ): Promise<TResult> {
+    return new Promise<TResult>((resolve, reject) => {
+      this.queue.push({
+        data,
+        transfer: options?.transfer,
+        resolve,
+        reject,
+      });
+      this.drain();
+    });
+  }
+
+  terminate() {
     this.worker.terminate();
-    const err = new Error("WorkerPool terminated");
-    if (this.activeTask) {
-      this.activeTask.reject(err);
-      this.activeTask = null;
-    }
-    while (this.queue.length > 0) {
-      this.queue.shift()!.reject(err);
-    }
   }
 }

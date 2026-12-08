@@ -17,38 +17,22 @@ import {
   APP_NAME,
   EVENT,
   VERSION_TIMEOUT,
-  arrayToMap,
   debounce,
   getVersion,
   getFrame,
   isTestEnv,
   preventUnload,
-  randomId,
   resolvablePromise,
 } from "@prof/common";
 import polyfill from "@prof/core/polyfill";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { loadFromBlob } from "@prof/core/data/blob";
 import { t } from "@prof/core/i18n";
 
 import { GithubIcon } from "@prof/core/components/icons";
-import {
-  ShapeCache,
-  computeBoundTextPosition,
-  computeContainerDimensionForBoundText,
-  duplicateElements,
-  getBoundTextMaxHeight,
-  getBoundTextMaxWidth,
-  getCommonBoundingBox,
-  getElementBounds,
-  isArrowElement,
-  isInitializedImageElement,
-  isTextElement,
-  newElementWith,
-  refreshTextDimensions,
-  syncMovedIndices,
-} from "@prof/element";
+import { newElementWith } from "@prof/element";
 import { restoreAppState, restoreElements } from "@prof/core/data/restore";
+import { isInitializedImageElement } from "@prof/element";
 import clsx from "clsx";
 import {
   parseLibraryTokensFromUrl,
@@ -113,10 +97,6 @@ import { RecentFiles } from "./data/RecentFiles";
 import { CanvasSearch } from "./components/CanvasSearch";
 import { ColorPalettePanel } from "./components/ColorPalettePanel";
 import {
-  PropertiesPanel,
-  type TextStyleDefaults,
-} from "./components/PropertiesPanel";
-import {
   SidebarEyeButton,
   type SidebarEyePosition,
 } from "./components/LeftSidebar";
@@ -156,25 +136,8 @@ const ExcalidrawWrapper = () => {
   const [activeTool, setActiveTool] = useState("selection");
   const [searchOpen, setSearchOpen] = useState(false);
   const [colorPaletteOpen, setColorPaletteOpen] = useState(false);
-  const [propertiesOpen, setPropertiesOpen] = useState(true);
   const [currentColor, setCurrentColor] = useState("#0078D4");
   const [workspaceName, setWorkspaceName] = useState("Untitled");
-  const [sceneElements, setSceneElements] = useState<
-    readonly ExcalidrawElement[]
-  >([]);
-  const [currentAppState, setCurrentAppState] = useState<AppState | null>(null);
-  const [textDefaults, setTextDefaults] = useState<TextStyleDefaults>({
-    fontWeight: "normal",
-    fontStyle: "normal",
-    textDecoration: "none",
-    textStrokeWidth: 0,
-    textStrokeColor: "#1e1e1e",
-    textStrokeStyle: "solid",
-  });
-  const textDefaultsRef = useRef<TextStyleDefaults>(textDefaults);
-  textDefaultsRef.current = textDefaults;
-  const knownElementIdsRef = useRef<Set<string>>(new Set());
-
   const [isRecording, setIsRecording] = useState(false);
   const [audioEnabled, setAudioEnabled] = useState(true);
   const [recordingTime, setRecordingTime] = useState("00:00");
@@ -358,475 +321,12 @@ const ExcalidrawWrapper = () => {
   }, [isRecording, canvasRef, audioEnabled]);
 
   // Get app state for UI
-  const appState = currentAppState ?? excalidrawAPI?.getAppState() ?? null;
+  const appState = excalidrawAPI?.getAppState();
   const canUndo = true; // Excalidraw manages undo state internally
   const canRedo = false;
   const zoom = appState?.zoom?.value ?? 1;
   const gridEnabled = appState?.gridModeEnabled ?? false;
   const snapEnabled = false; // snapLines is an array, not an object with enabled
-
-  const selectedElements = useMemo(() => {
-    const selectedIds = appState?.selectedElementIds;
-    if (!selectedIds) {
-      return [] as ExcalidrawElement[];
-    }
-    return sceneElements.filter(
-      (el) => !el.isDeleted && Boolean(selectedIds[el.id]),
-    );
-  }, [sceneElements, appState?.selectedElementIds]);
-
-  const handleUpdateElements = useCallback(
-    (ids: string[], updates: Partial<ExcalidrawElement>) => {
-      if (!excalidrawAPI || ids.length === 0) {
-        return;
-      }
-      const idSet = new Set(ids);
-      const currentElements = excalidrawAPI.getSceneElementsIncludingDeleted();
-      const elementsMap = arrayToMap(
-        currentElements.filter((el) => !el.isDeleted),
-      );
-
-      let nextElements = currentElements.map((el) => {
-        if (!idSet.has(el.id)) {
-          return el;
-        }
-        ShapeCache.delete(el);
-        const mergedUpdates: Partial<ExcalidrawElement> =
-          updates.customData && el.customData
-            ? {
-                ...updates,
-                customData: { ...el.customData, ...updates.customData },
-              }
-            : updates;
-        let updated = newElementWith(el, mergedUpdates);
-
-        if (
-          isTextElement(updated) &&
-          ("fontFamily" in updates ||
-            "fontSize" in updates ||
-            "textAlign" in updates ||
-            "customData" in updates)
-        ) {
-          const container = updated.containerId
-            ? (elementsMap.get(updated.containerId) as any) ?? null
-            : null;
-          const dims = refreshTextDimensions(
-            updated,
-            container,
-            elementsMap,
-            updated.originalText,
-          );
-          if (dims) {
-            updated = newElementWith(updated, dims);
-            if (container && !isArrowElement(container)) {
-              const maxW = getBoundTextMaxWidth(container, updated);
-              const maxH = getBoundTextMaxHeight(container, updated as any);
-              const nextW =
-                dims.width > maxW
-                  ? computeContainerDimensionForBoundText(
-                      dims.width,
-                      container.type,
-                    )
-                  : container.width;
-              const nextH =
-                dims.height > maxH
-                  ? computeContainerDimensionForBoundText(
-                      dims.height,
-                      container.type,
-                    )
-                  : container.height;
-              const nextContainer =
-                nextW !== container.width || nextH !== container.height
-                  ? newElementWith(container, { width: nextW, height: nextH })
-                  : container;
-              const pos = computeBoundTextPosition(
-                nextContainer,
-                updated as any,
-                elementsMap,
-              );
-              updated = newElementWith(updated, pos);
-            }
-          }
-        }
-        ShapeCache.delete(updated);
-        return updated;
-      });
-
-      // Keep container dimensions synced when bound text expands
-      const updatedMap = arrayToMap(
-        nextElements.filter((el) => !el.isDeleted),
-      );
-      nextElements = nextElements.map((el) => {
-        if (el.isDeleted || !el.boundElements) {
-          return el;
-        }
-        const boundTextRef = el.boundElements.find((b) => b.type === "text");
-        if (!boundTextRef || !idSet.has(boundTextRef.id)) {
-          return el;
-        }
-        const boundText = updatedMap.get(boundTextRef.id);
-        if (!boundText || !isTextElement(boundText) || isArrowElement(el)) {
-          return el;
-        }
-        const maxW = getBoundTextMaxWidth(el, boundText);
-        const maxH = getBoundTextMaxHeight(el, boundText as any);
-        const nextW =
-          boundText.width > maxW
-            ? computeContainerDimensionForBoundText(
-                boundText.width,
-                el.type as any,
-              )
-            : el.width;
-        const nextH =
-          boundText.height > maxH
-            ? computeContainerDimensionForBoundText(
-                boundText.height,
-                el.type as any,
-              )
-            : el.height;
-        if (nextW !== el.width || nextH !== el.height) {
-          ShapeCache.delete(el);
-          return newElementWith(el, { width: nextW, height: nextH });
-        }
-        return el;
-      });
-
-      excalidrawAPI.updateScene({
-        elements: nextElements,
-        captureUpdate: CaptureUpdateAction.IMMEDIATELY,
-      });
-    },
-    [excalidrawAPI],
-  );
-
-  const handleUpdateAppState = useCallback(
-    (updates: Partial<AppState>) => {
-      if (!excalidrawAPI) {
-        return;
-      }
-      excalidrawAPI.updateScene({
-        appState: updates,
-        captureUpdate: CaptureUpdateAction.NEVER,
-      });
-    },
-    [excalidrawAPI],
-  );
-
-  const handleAlignElements = useCallback(
-    (alignment: { axis: "x" | "y"; position: "start" | "center" | "end" }) => {
-      if (!excalidrawAPI) {
-        return;
-      }
-      const elements = excalidrawAPI.getSceneElementsIncludingDeleted();
-      const nonDeleted = elements.filter((el) => !el.isDeleted);
-      const selectedIds = excalidrawAPI.getAppState().selectedElementIds;
-      const targets = nonDeleted.filter((el) => selectedIds[el.id]);
-      if (targets.length < 2) {
-        return;
-      }
-      const elementsMap = arrayToMap(nonDeleted);
-      const commonBox = getCommonBoundingBox(targets);
-      const [minKey, maxKey]: ["minX" | "minY", "maxX" | "maxY"] =
-        alignment.axis === "x" ? ["minX", "maxX"] : ["minY", "maxY"];
-
-      const deltaById = new Map<string, { x: number; y: number }>();
-      for (const el of targets) {
-        const [x1, y1, x2, y2] = getElementBounds(el, elementsMap);
-        const box = { minX: x1, minY: y1, maxX: x2, maxY: y2 };
-        let delta = 0;
-        if (alignment.position === "start") {
-          delta = commonBox[minKey] - box[minKey];
-        } else if (alignment.position === "end") {
-          delta = commonBox[maxKey] - box[maxKey];
-        } else {
-          delta =
-            (commonBox[minKey] + commonBox[maxKey]) / 2 -
-            (box[minKey] + box[maxKey]) / 2;
-        }
-        deltaById.set(
-          el.id,
-          alignment.axis === "x" ? { x: delta, y: 0 } : { x: 0, y: delta },
-        );
-      }
-
-      const nextElements = elements.map((el) => {
-        const d =
-          deltaById.get(el.id) ??
-          ("containerId" in el && el.containerId
-            ? deltaById.get(el.containerId)
-            : undefined);
-        if (!d || (d.x === 0 && d.y === 0)) {
-          return el;
-        }
-        ShapeCache.delete(el);
-        return newElementWith(el, { x: el.x + d.x, y: el.y + d.y });
-      });
-
-      excalidrawAPI.updateScene({
-        elements: nextElements,
-        captureUpdate: CaptureUpdateAction.IMMEDIATELY,
-      });
-    },
-    [excalidrawAPI],
-  );
-
-  const handleDistributeElements = useCallback(
-    (distribution: { axis: "x" | "y"; space: "between" }) => {
-      if (!excalidrawAPI) {
-        return;
-      }
-      const elements = excalidrawAPI.getSceneElementsIncludingDeleted();
-      const nonDeleted = elements.filter((el) => !el.isDeleted);
-      const selectedIds = excalidrawAPI.getAppState().selectedElementIds;
-      const targets = nonDeleted.filter((el) => selectedIds[el.id]);
-      if (targets.length < 3) {
-        return;
-      }
-      const elementsMap = arrayToMap(nonDeleted);
-      const commonBox = getCommonBoundingBox(targets);
-      const isX = distribution.axis === "x";
-      const boxed = targets
-        .map((el) => {
-          const [x1, y1, x2, y2] = getElementBounds(el, elementsMap);
-          return {
-            el,
-            start: isX ? x1 : y1,
-            end: isX ? x2 : y2,
-            mid: isX ? (x1 + x2) / 2 : (y1 + y2) / 2,
-            extent: isX ? x2 - x1 : y2 - y1,
-          };
-        })
-        .sort((a, b) => a.mid - b.mid);
-
-      const totalExtent = boxed.reduce((sum, item) => sum + item.extent, 0);
-      const totalSpan = isX ? commonBox.width : commonBox.height;
-      const step = (totalSpan - totalExtent) / (boxed.length - 1);
-      let cursor = isX ? commonBox.minX : commonBox.minY;
-
-      const deltaById = new Map<string, number>();
-      if (step < 0) {
-        const centerStep =
-          (boxed[boxed.length - 1].mid - boxed[0].mid) / (boxed.length - 1);
-        let midCursor = boxed[0].mid;
-        boxed.forEach((item, idx) => {
-          if (idx > 0 && idx < boxed.length - 1) {
-            midCursor += centerStep;
-            deltaById.set(item.el.id, midCursor - item.mid);
-          } else {
-            deltaById.set(item.el.id, 0);
-          }
-        });
-      } else {
-        boxed.forEach((item) => {
-          deltaById.set(item.el.id, cursor - item.start);
-          cursor += item.extent + step;
-        });
-      }
-
-      const nextElements = elements.map((el) => {
-        const d =
-          deltaById.get(el.id) ??
-          ("containerId" in el && el.containerId
-            ? deltaById.get(el.containerId)
-            : undefined);
-        if (!d) {
-          return el;
-        }
-        ShapeCache.delete(el);
-        return newElementWith(
-          el,
-          isX ? { x: el.x + d } : { y: el.y + d },
-        );
-      });
-
-      excalidrawAPI.updateScene({
-        elements: nextElements,
-        captureUpdate: CaptureUpdateAction.IMMEDIATELY,
-      });
-    },
-    [excalidrawAPI],
-  );
-
-  const handleBringForward = useCallback(
-    (ids: string[]) => {
-      if (!excalidrawAPI || ids.length === 0) {
-        return;
-      }
-      const elements = [...excalidrawAPI.getSceneElementsIncludingDeleted()];
-      const idSet = new Set(ids);
-      const moved = new Map<string, ExcalidrawElement>();
-      for (let i = elements.length - 2; i >= 0; i--) {
-        if (idSet.has(elements[i].id) && !idSet.has(elements[i + 1].id)) {
-          const tmp = elements[i];
-          elements[i] = elements[i + 1];
-          elements[i + 1] = tmp;
-          moved.set(tmp.id, tmp);
-        }
-      }
-      const synced = syncMovedIndices(elements, moved as any);
-      excalidrawAPI.updateScene({
-        elements: synced,
-        captureUpdate: CaptureUpdateAction.IMMEDIATELY,
-      });
-    },
-    [excalidrawAPI],
-  );
-
-  const handleSendBackward = useCallback(
-    (ids: string[]) => {
-      if (!excalidrawAPI || ids.length === 0) {
-        return;
-      }
-      const elements = [...excalidrawAPI.getSceneElementsIncludingDeleted()];
-      const idSet = new Set(ids);
-      const moved = new Map<string, ExcalidrawElement>();
-      for (let i = 1; i < elements.length; i++) {
-        if (idSet.has(elements[i].id) && !idSet.has(elements[i - 1].id)) {
-          const tmp = elements[i];
-          elements[i] = elements[i - 1];
-          elements[i - 1] = tmp;
-          moved.set(tmp.id, tmp);
-        }
-      }
-      const synced = syncMovedIndices(elements, moved as any);
-      excalidrawAPI.updateScene({
-        elements: synced,
-        captureUpdate: CaptureUpdateAction.IMMEDIATELY,
-      });
-    },
-    [excalidrawAPI],
-  );
-
-  const handleGroupElements = useCallback(
-    (ids: string[]) => {
-      if (!excalidrawAPI || ids.length < 2) {
-        return;
-      }
-      const newGroupId = randomId();
-      const idSet = new Set(ids);
-      const nextElements = excalidrawAPI
-        .getSceneElementsIncludingDeleted()
-        .map((el) =>
-          idSet.has(el.id)
-            ? newElementWith(el, { groupIds: [...el.groupIds, newGroupId] })
-            : el,
-        );
-      excalidrawAPI.updateScene({
-        elements: nextElements,
-        appState: { selectedGroupIds: { [newGroupId]: true } },
-        captureUpdate: CaptureUpdateAction.IMMEDIATELY,
-      });
-    },
-    [excalidrawAPI],
-  );
-
-  const handleUngroupElements = useCallback(
-    (ids: string[]) => {
-      if (!excalidrawAPI || ids.length === 0) {
-        return;
-      }
-      const idSet = new Set(ids);
-      const nextElements = excalidrawAPI
-        .getSceneElementsIncludingDeleted()
-        .map((el) =>
-          idSet.has(el.id) && el.groupIds.length > 0
-            ? newElementWith(el, { groupIds: el.groupIds.slice(0, -1) })
-            : el,
-        );
-      excalidrawAPI.updateScene({
-        elements: nextElements,
-        appState: { selectedGroupIds: {}, editingGroupId: null },
-        captureUpdate: CaptureUpdateAction.IMMEDIATELY,
-      });
-    },
-    [excalidrawAPI],
-  );
-
-  const handleToggleLock = useCallback(
-    (ids: string[]) => {
-      if (!excalidrawAPI || ids.length === 0) {
-        return;
-      }
-      const idSet = new Set(ids);
-      const elements = excalidrawAPI.getSceneElementsIncludingDeleted();
-      const shouldUnlock = elements
-        .filter((el) => idSet.has(el.id))
-        .every((el) => el.locked);
-      const nextElements = elements.map((el) =>
-        idSet.has(el.id)
-          ? newElementWith(el, { locked: !shouldUnlock })
-          : el,
-      );
-      excalidrawAPI.updateScene({
-        elements: nextElements,
-        captureUpdate: CaptureUpdateAction.IMMEDIATELY,
-      });
-    },
-    [excalidrawAPI],
-  );
-
-  const handleDuplicateElements = useCallback(
-    (ids: string[]) => {
-      if (!excalidrawAPI || ids.length === 0) {
-        return;
-      }
-      const elements = excalidrawAPI.getSceneElementsIncludingDeleted();
-      const state = excalidrawAPI.getAppState();
-      const idsMap = new Map<string, ExcalidrawElement>();
-      for (const el of elements) {
-        if (!el.isDeleted && ids.includes(el.id)) {
-          idsMap.set(el.id, el);
-        }
-      }
-      const { duplicatedElements, elementsWithDuplicates } = duplicateElements({
-        type: "in-place",
-        elements,
-        idsOfElementsToDuplicate: idsMap,
-        appState: {
-          editingGroupId: state.editingGroupId,
-          selectedGroupIds: state.selectedGroupIds,
-        },
-        randomizeSeed: true,
-        overrides: ({ duplicateElement }) => ({
-          x: duplicateElement.x + 16,
-          y: duplicateElement.y + 16,
-        }),
-      });
-      const nextSelectedIds: Record<string, true> = {};
-      for (const el of duplicatedElements) {
-        nextSelectedIds[el.id] = true;
-      }
-      excalidrawAPI.updateScene({
-        elements: elementsWithDuplicates,
-        appState: { selectedElementIds: nextSelectedIds },
-        captureUpdate: CaptureUpdateAction.IMMEDIATELY,
-      });
-    },
-    [excalidrawAPI],
-  );
-
-  const handleDeleteElements = useCallback(
-    (ids: string[]) => {
-      if (!excalidrawAPI || ids.length === 0) {
-        return;
-      }
-      const idSet = new Set(ids);
-      const nextElements = excalidrawAPI
-        .getSceneElementsIncludingDeleted()
-        .map((el) =>
-          idSet.has(el.id) ||
-          ("containerId" in el && el.containerId && idSet.has(el.containerId))
-            ? newElementWith(el, { isDeleted: true })
-            : el,
-        );
-      excalidrawAPI.updateScene({
-        elements: nextElements,
-        appState: { selectedElementIds: {} },
-        captureUpdate: CaptureUpdateAction.IMMEDIATELY,
-      });
-    },
-    [excalidrawAPI],
-  );
 
   // initial state
   const initialStatePromiseRef = useRef<{
@@ -1049,54 +549,6 @@ const ExcalidrawWrapper = () => {
     appState: AppState,
     files: BinaryFiles,
   ) => {
-    if (appState.activeTool?.type && appState.activeTool.type !== activeTool) {
-      setActiveTool(appState.activeTool.type);
-    }
-    setSceneElements(elements);
-    setCurrentAppState(appState);
-
-    // Apply pre-draw font style / text outline defaults to newly created text elements
-    const defaults = textDefaultsRef.current;
-    const hasCustomTextDefaults =
-      defaults.fontWeight !== "normal" ||
-      defaults.fontStyle !== "normal" ||
-      defaults.textDecoration !== "none" ||
-      defaults.textStrokeWidth > 0;
-
-    let appliedDefaults = false;
-    const elementsWithDefaults = hasCustomTextDefaults
-      ? elements.map((el) => {
-          if (
-            !knownElementIdsRef.current.has(el.id) &&
-            isTextElement(el) &&
-            !el.customData?.fontWeight &&
-            !el.customData?.fontStyle &&
-            !el.customData?.textDecoration &&
-            el.customData?.textStrokeWidth === undefined
-          ) {
-            appliedDefaults = true;
-            return newElementWith(el, {
-              customData: {
-                ...(el.customData ?? {}),
-                ...defaults,
-              },
-            });
-          }
-          return el;
-        })
-      : elements;
-
-    for (const el of elements) {
-      knownElementIdsRef.current.add(el.id);
-    }
-
-    if (appliedDefaults && excalidrawAPI) {
-      excalidrawAPI.updateScene({
-        elements: elementsWithDefaults,
-        captureUpdate: CaptureUpdateAction.NEVER,
-      });
-    }
-
     if (!LocalData.isSavePaused()) {
       LocalData.save(elements, appState, files, () => {
         if (excalidrawAPI) {
@@ -1312,11 +764,6 @@ const ExcalidrawWrapper = () => {
         audioEnabled={audioEnabled}
         onToggleAudio={() => setAudioEnabled(!audioEnabled)}
         recordingTime={recordingTime}
-        propertiesOpen={propertiesOpen}
-        onPropertiesToggle={() => {
-          setPropertiesOpen((prev) => !prev);
-          setTimeout(() => excalidrawAPI?.refresh(), 0);
-        }}
       />
 
       {/* Vision Suite Left Sidebar */}
@@ -1338,34 +785,6 @@ const ExcalidrawWrapper = () => {
         onPositionChange={setSidebarEyePosition}
       />
 
-      {/* Vision Suite Right Properties Panel */}
-      <PropertiesPanel
-        isOpen={propertiesOpen}
-        onClose={() => {
-          setPropertiesOpen(false);
-          setTimeout(() => excalidrawAPI?.refresh(), 0);
-        }}
-        activeTool={activeTool}
-        appState={appState}
-        allElements={sceneElements}
-        selectedElements={selectedElements}
-        textDefaults={textDefaults}
-        onTextDefaultsChange={(updates) =>
-          setTextDefaults((prev) => ({ ...prev, ...updates }))
-        }
-        onUpdateElements={handleUpdateElements}
-        onUpdateAppState={handleUpdateAppState}
-        onAlignElements={handleAlignElements}
-        onDistributeElements={handleDistributeElements}
-        onDeleteElements={handleDeleteElements}
-        onDuplicateElements={handleDuplicateElements}
-        onBringForward={handleBringForward}
-        onSendBackward={handleSendBackward}
-        onGroupElements={handleGroupElements}
-        onUngroupElements={handleUngroupElements}
-        onToggleLock={handleToggleLock}
-      />
-
       {/* Excalidraw Canvas — positioned to account for new UI */}
       <div
         ref={canvasContainerRef}
@@ -1374,7 +793,7 @@ const ExcalidrawWrapper = () => {
           position: "fixed",
           top: "var(--vd-topbar-height)",
           left: 0,
-          right: propertiesOpen ? "var(--vd-panel-width)" : 0,
+          right: 0,
           bottom: "var(--vd-bottombar-height)",
         }}
       >
