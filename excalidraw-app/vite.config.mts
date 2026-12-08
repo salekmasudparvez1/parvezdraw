@@ -7,16 +7,17 @@ import { VitePWA } from "vite-plugin-pwa";
 import checker from "vite-plugin-checker";
 import { createHtmlPlugin } from "vite-plugin-html";
 import Sitemap from "vite-plugin-sitemap";
-import { woff2BrowserPlugin } from "../scripts/woff2/woff2-vite-plugins";
+
 export default defineConfig(({ mode }) => {
   // To load .env variables
   const envVars = loadEnv(mode, `../`);
   // https://vitejs.dev/config/
   return {
+    root: __dirname,
     server: {
+      host: "0.0.0.0",
       port: Number(envVars.VITE_APP_PORT || 3000),
-      // open the browser
-      open: true,
+      open: false,
     },
     // We need to specify the envDir since now there are no
     //more located in parallel with the vite.config.ts file but in parent dir
@@ -166,14 +167,13 @@ export default defineConfig(({ mode }) => {
         changefreq: "monthly",
         generateRobotsTxt: false,
       }),
-      woff2BrowserPlugin(),
       react(),
       checker({
         typescript: true,
         eslint:
-          envVars.VITE_APP_ENABLE_ESLINT === "false"
-            ? undefined
-            : { lintCommand: 'eslint "./**/*.{js,ts,tsx}"' },
+          envVars.VITE_APP_ENABLE_ESLINT === "true"
+            ? { lintCommand: 'eslint "./**/*.{js,ts,tsx}"' }
+            : undefined,
         overlay: {
           initialIsOpen: envVars.VITE_APP_COLLAPSE_OVERLAY === "false",
           badgeStyle: "margin-bottom: 4rem; margin-left: 1rem",

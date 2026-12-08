@@ -12,27 +12,36 @@ import {
 } from "@prof/core/components/CommandPalette/CommandPalette";
 import { ErrorDialog } from "@prof/core/components/ErrorDialog";
 import { OverwriteConfirmDialog } from "@prof/core/components/OverwriteConfirm/OverwriteConfirm";
-import Trans from "@prof/core/components/Trans";
 import {
-  APP_NAME,
   EVENT,
   VERSION_TIMEOUT,
+  arrayToMap,
   debounce,
   getVersion,
   getFrame,
   isTestEnv,
   preventUnload,
+  randomId,
   resolvablePromise,
 } from "@prof/common";
 import polyfill from "@prof/core/polyfill";
-import { useCallback, useEffect, useRef, useState } from "react";
-import { loadFromBlob } from "@prof/core/data/blob";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { t } from "@prof/core/i18n";
 
 import { GithubIcon } from "@prof/core/components/icons";
-import { newElementWith } from "@prof/element";
+import {
+  addToGroup,
+  duplicateElements,
+  getCommonBoundingBox,
+  getNonDeletedElements,
+  isInitializedImageElement,
+  moveAllLeft,
+  moveAllRight,
+  newElementWith,
+  removeFromSelectedGroups,
+  syncMovedIndices,
+} from "@prof/element";
 import { restoreAppState, restoreElements } from "@prof/core/data/restore";
-import { isInitializedImageElement } from "@prof/element";
 import clsx from "clsx";
 import {
   parseLibraryTokensFromUrl,
@@ -52,20 +61,24 @@ import type {
   ExcalidrawInitialDataState,
   UIAppState,
   ExcalidrawProps,
+  NormalizedZoomValue,
 } from "@prof/core/types";
 import type { ResolutionType } from "@prof/common/utility-types";
 import type { ResolvablePromise } from "@prof/common/utils";
 
 import CustomStats from "./CustomStats";
-import { Provider, useAtom, useAtomValue, appJotaiStore } from "./app-jotai";
+import { Provider, useAtomValue, appJotaiStore } from "./app-jotai";
 import { STORAGE_KEYS, SYNC_BROWSER_TABS_TIMEOUT } from "./app_constants";
-import { AppFooter } from "./components/AppFooter";
-import { AppMainMenu } from "./components/AppMainMenu";
 import { AppWelcomeScreen } from "./components/AppWelcomeScreen";
 import { TopErrorBoundary } from "./components/TopErrorBoundary";
 import { TopBar } from "./components/TopBar";
-import { LeftSidebar } from "./components/LeftSidebar";
+import { LeftSidebar, type SidebarEyePosition } from "./components/LeftSidebar";
+import {
+  PropertiesPanel,
+  type RightSidebarTab,
+} from "./components/PropertiesPanel";
 import { BottomBar } from "./components/BottomBar";
+import { SettingsModal } from "./components/SettingsModal";
 import { updateStaleImageStatuses } from "./data/FileManager";
 import { FileStatusStore } from "./data/fileStatusStore";
 import { importFromLocalStorage } from "./data/localStorage";
@@ -93,13 +106,9 @@ import {
 } from "./data/exportUtils";
 import { RecentFilesPanel } from "./components/RecentFilesPanel";
 import { useAutoSave } from "./hooks/useAutoSave";
-import { RecentFiles } from "./data/RecentFiles";
+import { RecentFiles, type RecentFile } from "./data/RecentFiles";
 import { CanvasSearch } from "./components/CanvasSearch";
 import { ColorPalettePanel } from "./components/ColorPalettePanel";
-import {
-  SidebarEyeButton,
-  type SidebarEyePosition,
-} from "./components/LeftSidebar";
 
 import "./index.scss";
 
@@ -107,9 +116,11 @@ polyfill();
 
 window.EXCALIDRAW_THROTTLE_RENDER = true;
 
-const initializeScene = async (opts: {
-  excalidrawAPI: ExcalidrawImperativeAPI;
-}): Promise<{ scene: ExcalidrawInitialDataState | null }> => {
+const RECENT_DOC_PREFIX = "visionsuite-doc-";
+
+const initializeScene = async (): Promise<{
+  scene: ExcalidrawInitialDataState | null;
+}> => {
   const localDataState = importFromLocalStorage();
 
   const scene: Omit<ExcalidrawInitialDataState, "files"> & {
@@ -130,9 +141,17 @@ const ExcalidrawWrapper = () => {
 
   const [errorMessage, setErrorMessage] = useState("");
   const [recentFilesOpen, setRecentFilesOpen] = useState(false);
+  const [settingsOpen, setSettingsOpen] = useState(false);
   const [sidebarOpen, setSidebarOpen] = useState(true);
   const [sidebarEyePosition, setSidebarEyePosition] =
-    useState<SidebarEyePosition>({ left: 12, top: 60 });
+    useState<SidebarEyePosition>({ left: 14, top: 60 });
+
+  const [rightSidebarOpen, setRightSidebarOpen] = useState(() =>
+    typeof window !== "undefined" ? window.innerWidth >= 900 : true,
+  );
+  const [rightSidebarTab, setRightSidebarTab] =
+    useState<RightSidebarTab>("style");
+
   const [activeTool, setActiveTool] = useState("selection");
   const [searchOpen, setSearchOpen] = useState(false);
   const [colorPaletteOpen, setColorPaletteOpen] = useState(false);
@@ -141,22 +160,58 @@ const ExcalidrawWrapper = () => {
   const [isRecording, setIsRecording] = useState(false);
   const [audioEnabled, setAudioEnabled] = useState(true);
   const [recordingTime, setRecordingTime] = useState("00:00");
+
+  // Reactive scene state synced from Excalidraw onChange
+  const [sceneElements, setSceneElements] = useState<
+    readonly ExcalidrawElement[]
+  >([]);
+  const [selectedIdsMap, setSelectedIdsMap] = useState<
+    Readonly<{ [id: string]: true }>
+  >({});
+  const [zoom, setZoom] = useState(1);
+  const [gridEnabled, setGridEnabled] = useState(false);
+  const [snapEnabled, setSnapEnabled] = useState(false);
+  const [canvasBgColor, setCanvasBgColor] = useState("#ffffff");
+  const [defaultBgColor, setDefaultBgColor] = useState("transparent");
+  const [defaultOpacity, setDefaultOpacity] = useState(100);
+
+  const selectedIdsKeyRef = useRef("");
+
   const mediaRecorderRef = useRef<MediaRecorder | null>(null);
   const recordingChunksRef = useRef<Blob[]>([]);
   const recordingTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const recordingStartTimeRef = useRef<number>(0);
 
   const { editorTheme, appTheme, setAppTheme } = useHandleAppTheme();
-
   const [langCode, setLangCode] = useAppLangCode();
+  useEditorInterface();
 
-  const editorInterface = useEditorInterface();
+  // Keep DOM dark theme attribute & classes synchronized
+  useEffect(() => {
+    document.documentElement.setAttribute("data-theme", editorTheme);
+    if (editorTheme === "dark") {
+      document.documentElement.classList.add("dark");
+    } else {
+      document.documentElement.classList.remove("dark");
+    }
+  }, [editorTheme]);
+
+  // Global Ctrl+K / Cmd+K search shortcut
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") {
+        e.preventDefault();
+        setSearchOpen((prev) => !prev);
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, []);
 
   // Canvas ref for recording feature
   const canvasContainerRef = useRef<HTMLDivElement>(null);
   const [canvasRef, setCanvasRef] = useState<HTMLCanvasElement | null>(null);
 
-  // Get canvas element when container mounts
   useEffect(() => {
     const findCanvas = () => {
       if (canvasContainerRef.current) {
@@ -166,58 +221,56 @@ const ExcalidrawWrapper = () => {
         }
       }
     };
-    // Try immediately and after a short delay (canvas may mount later)
     findCanvas();
-    const timer = setTimeout(findCanvas, 1000);
+    const timer = setTimeout(findCanvas, 800);
     return () => clearTimeout(timer);
   }, []);
 
-  // Auto-save hook
   useAutoSave(excalidrawAPI);
 
-  // Handle tool selection from sidebar
+  const focusExcalidrawCanvas = useCallback(() => {
+    const target = canvasContainerRef.current?.querySelector(
+      ".excalidraw",
+    ) as HTMLElement | null;
+    target?.focus?.();
+  }, []);
+
+  // Handle tool selection from left sidebar
   const handleToolSelect = useCallback(
     (toolId: string) => {
       setActiveTool(toolId);
-      // Map sidebar tool IDs to Excalidraw tool types
-      const toolMap: Record<string, string> = {
-        selection: "selection",
-        hand: "hand",
-        rectangle: "rectangle",
-        diamond: "diamond",
-        ellipse: "ellipse",
-        line: "line",
-        arrow: "arrow",
-        text: "text",
-        freedraw: "freedraw",
-        image: "image",
-        eraser: "eraser",
-        frame: "frame",
-        laser: "laser",
-        lasso: "lasso",
-      };
-      const excalidrawTool = toolMap[toolId];
-      if (excalidrawTool && excalidrawAPI) {
-        excalidrawAPI.setActiveTool({ type: excalidrawTool as any });
+      if (excalidrawAPI) {
+        excalidrawAPI.setActiveTool({ type: toolId as any });
       }
     },
     [excalidrawAPI],
   );
 
-  // Handle undo/redo via keyboard shortcuts (Excalidraw handles this internally)
+  // Undo/Redo targeting Excalidraw canvas
   const handleUndo = useCallback(() => {
-    // Excalidraw handles undo via keyboard shortcuts
-    // We can trigger it by dispatching a keyboard event
+    focusExcalidrawCanvas();
     document.dispatchEvent(
-      new KeyboardEvent("keydown", { key: "z", ctrlKey: true }),
+      new KeyboardEvent("keydown", {
+        key: "z",
+        code: "KeyZ",
+        ctrlKey: true,
+        bubbles: true,
+      }),
     );
-  }, []);
+  }, [focusExcalidrawCanvas]);
 
   const handleRedo = useCallback(() => {
+    focusExcalidrawCanvas();
     document.dispatchEvent(
-      new KeyboardEvent("keydown", { key: "z", ctrlKey: true, shiftKey: true }),
+      new KeyboardEvent("keydown", {
+        key: "z",
+        code: "KeyZ",
+        ctrlKey: true,
+        shiftKey: true,
+        bubbles: true,
+      }),
     );
-  }, []);
+  }, [focusExcalidrawCanvas]);
 
   // Recording functions
   const formatRecordingTime = (seconds: number) => {
@@ -230,7 +283,6 @@ const ExcalidrawWrapper = () => {
 
   const toggleRecording = useCallback(async () => {
     if (isRecording) {
-      // Stop recording
       if (
         mediaRecorderRef.current &&
         mediaRecorderRef.current.state !== "inactive"
@@ -244,7 +296,6 @@ const ExcalidrawWrapper = () => {
       setIsRecording(false);
       setRecordingTime("00:00");
     } else {
-      // Start recording
       if (!canvasRef) return;
       try {
         const videoStream = canvasRef.captureStream(60);
@@ -320,15 +371,6 @@ const ExcalidrawWrapper = () => {
     }
   }, [isRecording, canvasRef, audioEnabled]);
 
-  // Get app state for UI
-  const appState = excalidrawAPI?.getAppState();
-  const canUndo = true; // Excalidraw manages undo state internally
-  const canRedo = false;
-  const zoom = appState?.zoom?.value ?? 1;
-  const gridEnabled = appState?.gridModeEnabled ?? false;
-  const snapEnabled = false; // snapLines is an array, not an object with enabled
-
-  // initial state
   const initialStatePromiseRef = useRef<{
     promise: ResolvablePromise<ExcalidrawInitialDataState | null>;
   }>({ promise: null! });
@@ -358,9 +400,7 @@ const ExcalidrawWrapper = () => {
     if (isTestEnv()) {
       const debugState = loadSavedDebugState();
       if (debugState.enabled && !window.visualDebug) {
-        window.visualDebug = {
-          data: [],
-        };
+        window.visualDebug = { data: [] };
       } else {
         delete window.visualDebug;
       }
@@ -368,7 +408,6 @@ const ExcalidrawWrapper = () => {
     }
   }, [excalidrawAPI]);
 
-  // Load images from local storage
   const loadImages = useCallback(
     (data: ResolutionType<typeof initializeScene>, isInitialLoad = false) => {
       if (!data.scene || !excalidrawAPI) {
@@ -411,8 +450,8 @@ const ExcalidrawWrapper = () => {
       return;
     }
 
-    initializeScene({ excalidrawAPI }).then(async (data) => {
-      loadImages(data, /* isInitialLoad */ true);
+    initializeScene().then(async (data) => {
+      loadImages(data, true);
       initialStatePromiseRef.current.promise.resolve(data.scene);
     });
 
@@ -422,7 +461,7 @@ const ExcalidrawWrapper = () => {
       if (!libraryUrlTokens) {
         excalidrawAPI.updateScene({ appState: { isLoading: true } });
 
-        initializeScene({ excalidrawAPI }).then((data) => {
+        initializeScene().then((data) => {
           loadImages(data);
           if (data.scene) {
             excalidrawAPI.updateScene({
@@ -545,16 +584,64 @@ const ExcalidrawWrapper = () => {
   }, [excalidrawAPI]);
 
   const onChange = (
-    elements: readonly OrderedExcalidrawElement[],
+    elements: readonly ExcalidrawElement[],
     appState: AppState,
     files: BinaryFiles,
   ) => {
+    // Sync reactive UI state cleanly without unnecessary churn
+    setSceneElements(elements);
+
+    const nextTool = appState.activeTool?.type || "selection";
+    setActiveTool((prev) => (prev === nextTool ? prev : nextTool));
+
+    const nextZoom = appState.zoom?.value ?? 1;
+    setZoom((prev) => (prev === nextZoom ? prev : nextZoom));
+
+    const nextGrid = Boolean(appState.gridModeEnabled);
+    setGridEnabled((prev) => (prev === nextGrid ? prev : nextGrid));
+
+    const nextSnap = Boolean(appState.objectsSnapModeEnabled);
+    setSnapEnabled((prev) => (prev === nextSnap ? prev : nextSnap));
+
+    if (appState.viewBackgroundColor) {
+      setCanvasBgColor((prev) =>
+        prev === appState.viewBackgroundColor ? prev : appState.viewBackgroundColor,
+      );
+    }
+    if (appState.currentItemStrokeColor) {
+      setCurrentColor((prev) =>
+        prev === appState.currentItemStrokeColor
+          ? prev
+          : appState.currentItemStrokeColor,
+      );
+    }
+    if (appState.currentItemBackgroundColor) {
+      setDefaultBgColor((prev) =>
+        prev === appState.currentItemBackgroundColor
+          ? prev
+          : appState.currentItemBackgroundColor,
+      );
+    }
+    if (typeof appState.currentItemOpacity === "number") {
+      setDefaultOpacity((prev) =>
+        prev === appState.currentItemOpacity ? prev : appState.currentItemOpacity,
+      );
+    }
+
+    const nextSelKey = Object.keys(appState.selectedElementIds || {})
+      .sort()
+      .join(",");
+    if (nextSelKey !== selectedIdsKeyRef.current) {
+      selectedIdsKeyRef.current = nextSelKey;
+      setSelectedIdsMap(appState.selectedElementIds || {});
+    }
+
     if (!LocalData.isSavePaused()) {
       LocalData.save(elements, appState, files, () => {
         if (excalidrawAPI) {
           let didChange = false;
 
-          const elements = excalidrawAPI
+          const updated = excalidrawAPI
             .getSceneElementsIncludingDeleted()
             .map((element) => {
               if (
@@ -571,7 +658,7 @@ const ExcalidrawWrapper = () => {
 
           if (didChange) {
             excalidrawAPI.updateScene({
-              elements,
+              elements: updated,
               captureUpdate: CaptureUpdateAction.NEVER,
             });
           }
@@ -579,16 +666,400 @@ const ExcalidrawWrapper = () => {
       });
     }
 
-    // Render the debug scene if the debug canvas is available
     if (debugCanvasRef.current && excalidrawAPI) {
       debugRenderer(
         debugCanvasRef.current,
         appState,
-        elements,
+        elements as readonly OrderedExcalidrawElement[],
         window.devicePixelRatio,
       );
     }
   };
+
+  const selectedElements = useMemo(
+    () =>
+      sceneElements.filter(
+        (el) => !el.isDeleted && Boolean(selectedIdsMap[el.id]),
+      ),
+    [sceneElements, selectedIdsMap],
+  );
+
+  const nonDeletedCount = useMemo(
+    () => sceneElements.filter((el) => !el.isDeleted).length,
+    [sceneElements],
+  );
+
+  // Right Sidebar Actions (wired with CaptureUpdateAction.IMMEDIATELY for Undo/Redo)
+  const handleUpdateElements = useCallback(
+    (ids: string[], updates: Record<string, any>) => {
+      if (!excalidrawAPI || ids.length === 0) return;
+      const idSet = new Set(ids);
+      const all = excalidrawAPI.getSceneElementsIncludingDeleted();
+      const updated = all.map((el) =>
+        idSet.has(el.id) ? newElementWith(el, updates as any) : el,
+      );
+      excalidrawAPI.updateScene({
+        elements: updated,
+        captureUpdate: CaptureUpdateAction.IMMEDIATELY,
+      });
+    },
+    [excalidrawAPI],
+  );
+
+  const handleDeleteElements = useCallback(
+    (ids: string[]) => {
+      if (!excalidrawAPI || ids.length === 0) return;
+      const idSet = new Set(ids);
+      const all = excalidrawAPI.getSceneElementsIncludingDeleted();
+      const updated = all.map((el) =>
+        idSet.has(el.id) ? newElementWith(el, { isDeleted: true }) : el,
+      );
+      excalidrawAPI.updateScene({
+        elements: updated,
+        appState: { selectedElementIds: {} },
+        captureUpdate: CaptureUpdateAction.IMMEDIATELY,
+      });
+    },
+    [excalidrawAPI],
+  );
+
+  const handleDuplicateElements = useCallback(
+    (ids: string[]) => {
+      if (!excalidrawAPI || ids.length === 0) return;
+      const all = excalidrawAPI.getSceneElementsIncludingDeleted();
+      const state = excalidrawAPI.getAppState();
+      const targetMap = new Map<string, ExcalidrawElement>();
+      for (const el of all) {
+        if (!el.isDeleted && ids.includes(el.id)) {
+          targetMap.set(el.id, el);
+        }
+      }
+      const { duplicatedElements, elementsWithDuplicates } = duplicateElements({
+        type: "in-place",
+        elements: all,
+        idsOfElementsToDuplicate: targetMap,
+        appState: {
+          editingGroupId: state.editingGroupId,
+          selectedGroupIds: state.selectedGroupIds,
+        },
+        randomizeSeed: true,
+        overrides: ({ origElement }) => ({
+          x: origElement.x + 16,
+          y: origElement.y + 16,
+        }),
+      });
+      const nextSelected: { [id: string]: true } = {};
+      for (const d of duplicatedElements) {
+        nextSelected[d.id] = true;
+      }
+      excalidrawAPI.updateScene({
+        elements: elementsWithDuplicates,
+        appState: { selectedElementIds: nextSelected },
+        captureUpdate: CaptureUpdateAction.IMMEDIATELY,
+      });
+    },
+    [excalidrawAPI],
+  );
+
+  const handleShiftZOrder = useCallback(
+    (ids: string[], mode: "forward" | "backward" | "front" | "back") => {
+      if (!excalidrawAPI || ids.length === 0) return;
+      const all = excalidrawAPI.getSceneElementsIncludingDeleted();
+      const state = excalidrawAPI.getAppState();
+
+      if (mode === "front" || mode === "back") {
+        const nextElements =
+          mode === "front"
+            ? moveAllRight(all, state)
+            : moveAllLeft(all, state);
+        excalidrawAPI.updateScene({
+          elements: nextElements,
+          captureUpdate: CaptureUpdateAction.IMMEDIATELY,
+        });
+        return;
+      }
+
+      const idSet = new Set(ids);
+      const next = [...all];
+      if (mode === "forward") {
+        for (let i = next.length - 2; i >= 0; i--) {
+          if (idSet.has(next[i].id) && !idSet.has(next[i + 1].id)) {
+            const tmp = next[i];
+            next[i] = next[i + 1];
+            next[i + 1] = tmp;
+          }
+        }
+      } else {
+        for (let i = 1; i < next.length; i++) {
+          if (idSet.has(next[i].id) && !idSet.has(next[i - 1].id)) {
+            const tmp = next[i];
+            next[i] = next[i - 1];
+            next[i - 1] = tmp;
+          }
+        }
+      }
+      const movedMap = arrayToMap(next.filter((el) => idSet.has(el.id)));
+      syncMovedIndices(next, movedMap);
+      excalidrawAPI.updateScene({
+        elements: next,
+        captureUpdate: CaptureUpdateAction.IMMEDIATELY,
+      });
+    },
+    [excalidrawAPI],
+  );
+
+  const handleAlignElements = useCallback(
+    (axis: "x" | "y", position: "start" | "center" | "end") => {
+      if (!excalidrawAPI) return;
+      const all = excalidrawAPI.getSceneElementsIncludingDeleted();
+      const nonDeleted = getNonDeletedElements(all);
+      const state = excalidrawAPI.getAppState();
+      const selected = nonDeleted.filter((el) => state.selectedElementIds[el.id]);
+      if (selected.length < 2) return;
+
+      const commonBox = getCommonBoundingBox(selected);
+      const [minKey, maxKey]: ["minX" | "minY", "maxX" | "maxY"] =
+        axis === "x" ? ["minX", "maxX"] : ["minY", "maxY"];
+
+      const updatesById = new Map<string, ExcalidrawElement>();
+      for (const el of selected) {
+        const box = getCommonBoundingBox([el]);
+        let delta = 0;
+        if (position === "start") {
+          delta = commonBox[minKey] - box[minKey];
+        } else if (position === "end") {
+          delta = commonBox[maxKey] - box[maxKey];
+        } else {
+          delta =
+            (commonBox[minKey] + commonBox[maxKey]) / 2 -
+            (box[minKey] + box[maxKey]) / 2;
+        }
+        if (delta !== 0) {
+          updatesById.set(
+            el.id,
+            newElementWith(el, { [axis]: el[axis] + delta } as any),
+          );
+        }
+      }
+      if (updatesById.size === 0) return;
+
+      excalidrawAPI.updateScene({
+        elements: all.map((el) => updatesById.get(el.id) ?? el),
+        captureUpdate: CaptureUpdateAction.IMMEDIATELY,
+      });
+    },
+    [excalidrawAPI],
+  );
+
+  const handleDistributeElements = useCallback(
+    (axis: "x" | "y") => {
+      if (!excalidrawAPI) return;
+      const all = excalidrawAPI.getSceneElementsIncludingDeleted();
+      const nonDeleted = getNonDeletedElements(all);
+      const state = excalidrawAPI.getAppState();
+      const selected = nonDeleted.filter((el) => state.selectedElementIds[el.id]);
+      if (selected.length < 3) return;
+
+      const [startKey, midKey, extentKey] =
+        axis === "x"
+          ? (["minX", "midX", "width"] as const)
+          : (["minY", "midY", "height"] as const);
+
+      const commonBox = getCommonBoundingBox(selected);
+      const boxes = selected
+        .map((el) => ({ el, box: getCommonBoundingBox([el]) }))
+        .sort((a, b) => a.box[midKey] - b.box[midKey]);
+
+      const totalSpan = boxes.reduce((acc, item) => acc + item.box[extentKey], 0);
+      const gap = (commonBox[extentKey] - totalSpan) / (boxes.length - 1);
+
+      let cursor = commonBox[startKey];
+      const updatesById = new Map<string, ExcalidrawElement>();
+      for (const { el, box } of boxes) {
+        const delta = cursor - box[startKey];
+        cursor += box[extentKey] + gap;
+        if (delta !== 0) {
+          updatesById.set(
+            el.id,
+            newElementWith(el, { [axis]: el[axis] + delta } as any),
+          );
+        }
+      }
+
+      if (updatesById.size > 0) {
+        excalidrawAPI.updateScene({
+          elements: all.map((el) => updatesById.get(el.id) ?? el),
+          captureUpdate: CaptureUpdateAction.IMMEDIATELY,
+        });
+      }
+    },
+    [excalidrawAPI],
+  );
+
+  const handleGroupElements = useCallback(
+    (ids: string[]) => {
+      if (!excalidrawAPI || ids.length < 2) return;
+      const state = excalidrawAPI.getAppState();
+      const newGroupId = randomId();
+      const idSet = new Set(ids);
+      const all = excalidrawAPI.getSceneElementsIncludingDeleted();
+      const updated = all.map((el) =>
+        idSet.has(el.id)
+          ? newElementWith(el, {
+              groupIds: addToGroup(el.groupIds, newGroupId, state.editingGroupId),
+            })
+          : el,
+      );
+      excalidrawAPI.updateScene({
+        elements: updated,
+        appState: {
+          selectedGroupIds: { ...state.selectedGroupIds, [newGroupId]: true },
+        },
+        captureUpdate: CaptureUpdateAction.IMMEDIATELY,
+      });
+    },
+    [excalidrawAPI],
+  );
+
+  const handleUngroupElements = useCallback(
+    (ids: string[]) => {
+      if (!excalidrawAPI || ids.length === 0) return;
+      const state = excalidrawAPI.getAppState();
+      const idSet = new Set(ids);
+      const all = excalidrawAPI.getSceneElementsIncludingDeleted();
+      const updated = all.map((el) =>
+        idSet.has(el.id)
+          ? newElementWith(el, {
+              groupIds: removeFromSelectedGroups(
+                el.groupIds,
+                state.selectedGroupIds,
+              ),
+            })
+          : el,
+      );
+      excalidrawAPI.updateScene({
+        elements: updated,
+        appState: { selectedGroupIds: {} },
+        captureUpdate: CaptureUpdateAction.IMMEDIATELY,
+      });
+    },
+    [excalidrawAPI],
+  );
+
+  const handleToggleLock = useCallback(
+    (ids: string[]) => {
+      if (!excalidrawAPI || ids.length === 0) return;
+      const idSet = new Set(ids);
+      const all = excalidrawAPI.getSceneElementsIncludingDeleted();
+      const anyUnlocked = all.some((el) => idSet.has(el.id) && !el.locked);
+      const updated = all.map((el) =>
+        idSet.has(el.id) ? newElementWith(el, { locked: anyUnlocked }) : el,
+      );
+      excalidrawAPI.updateScene({
+        elements: updated,
+        captureUpdate: CaptureUpdateAction.IMMEDIATELY,
+      });
+    },
+    [excalidrawAPI],
+  );
+
+  const handleSelectElement = useCallback(
+    (id: string, focus = false) => {
+      if (!excalidrawAPI) return;
+      excalidrawAPI.updateScene({
+        appState: { selectedElementIds: { [id]: true } },
+      });
+      if (focus) {
+        const element = excalidrawAPI
+          .getSceneElements()
+          .find((el) => el.id === id);
+        if (element) {
+          excalidrawAPI.setViewport({
+            target: [element],
+            fit: "scale-down",
+            animation: true,
+          });
+        }
+      }
+    },
+    [excalidrawAPI],
+  );
+
+  const handleGridToggle = useCallback(() => {
+    if (!excalidrawAPI) return;
+    const current = excalidrawAPI.getAppState().gridModeEnabled;
+    excalidrawAPI.updateScene({
+      appState: { gridModeEnabled: !current },
+    });
+  }, [excalidrawAPI]);
+
+  const handleSnapToggle = useCallback(() => {
+    if (!excalidrawAPI) return;
+    const current = excalidrawAPI.getAppState().objectsSnapModeEnabled;
+    excalidrawAPI.updateScene({
+      appState: { objectsSnapModeEnabled: !current },
+    });
+  }, [excalidrawAPI]);
+
+  const handleSaveFile = useCallback(() => {
+    if (!excalidrawAPI) return;
+    const elements = excalidrawAPI.getSceneElements();
+    const state = excalidrawAPI.getAppState();
+    const payload = {
+      type: "vision-suite",
+      version: 1,
+      elements,
+      appState: { viewBackgroundColor: state.viewBackgroundColor },
+    };
+    const json = JSON.stringify(payload);
+    const storageKey = `${RECENT_DOC_PREFIX}${workspaceName}`;
+    try {
+      localStorage.setItem(storageKey, json);
+      RecentFiles.addRecentFile({
+        id: storageKey,
+        name: workspaceName,
+        storageKey,
+        elementCount: elements.length,
+      });
+    } catch {
+      // Ignore storage quota errors
+    }
+
+    const blob = new Blob([json], { type: "application/json" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `${workspaceName}.vs`;
+    a.click();
+    URL.revokeObjectURL(url);
+  }, [excalidrawAPI, workspaceName]);
+
+  const handleOpenRecentFile = useCallback(
+    (file: RecentFile) => {
+      setRecentFilesOpen(false);
+      if (!excalidrawAPI || !file.storageKey) return;
+      try {
+        const raw = localStorage.getItem(file.storageKey);
+        if (!raw) return;
+        const parsed = JSON.parse(raw);
+        if (parsed?.elements) {
+          excalidrawAPI.updateScene({
+            elements: restoreElements(parsed.elements, null, {
+              repairBindings: true,
+            }),
+            appState: parsed.appState
+              ? restoreAppState(parsed.appState, null)
+              : undefined,
+            captureUpdate: CaptureUpdateAction.IMMEDIATELY,
+          });
+          setWorkspaceName(file.name || "Untitled");
+        }
+      } catch (err) {
+        console.error("Failed to load recent file:", err);
+      }
+    },
+    [excalidrawAPI],
+  );
 
   const renderCustomStats = (
     elements: readonly NonDeletedExcalidrawElement[],
@@ -648,73 +1119,79 @@ const ExcalidrawWrapper = () => {
   return (
     <div
       style={{ height: "100%" }}
-      className={clsx("excalidraw-app", "pd-app")}
+      className={clsx(
+        "excalidraw-app",
+        "pd-app",
+        editorTheme === "dark" && "vd-theme--dark",
+      )}
     >
-      {/* Vision Suite Top Navigation Bar */}
+      {/* Top Navigation Bar */}
       <TopBar
         theme={appTheme}
         onThemeToggle={() =>
-          setAppTheme(appTheme === "dark" ? "light" : "dark")
+          setAppTheme(editorTheme === "dark" ? "light" : "dark")
         }
-        canUndo={canUndo}
-        canRedo={canRedo}
+        canUndo={true}
+        canRedo={true}
         onUndo={handleUndo}
         onRedo={handleRedo}
         onExportPNG={() => {
           if (excalidrawAPI) {
-            const elements = excalidrawAPI.getSceneElements();
-            const appState = excalidrawAPI.getAppState();
-            const files = excalidrawAPI.getFiles();
-            exportToPNG({ elements, appState, files });
+            exportToPNG({
+              elements: excalidrawAPI.getSceneElements(),
+              appState: excalidrawAPI.getAppState(),
+              files: excalidrawAPI.getFiles(),
+            });
           }
         }}
         onExportSVG={() => {
           if (excalidrawAPI) {
-            const elements = excalidrawAPI.getSceneElements();
-            const appState = excalidrawAPI.getAppState();
-            const files = excalidrawAPI.getFiles();
-            exportToSVG({ elements, appState, files });
+            exportToSVG({
+              elements: excalidrawAPI.getSceneElements(),
+              appState: excalidrawAPI.getAppState(),
+              files: excalidrawAPI.getFiles(),
+            });
           }
         }}
         onExportPDF={() => {
           if (excalidrawAPI) {
-            const elements = excalidrawAPI.getSceneElements();
-            const appState = excalidrawAPI.getAppState();
-            const files = excalidrawAPI.getFiles();
-            exportToPDF({ elements, appState, files });
+            exportToPDF({
+              elements: excalidrawAPI.getSceneElements(),
+              appState: excalidrawAPI.getAppState(),
+              files: excalidrawAPI.getFiles(),
+            });
           }
         }}
         onExportJSON={() => {
           if (excalidrawAPI) {
-            const elements = excalidrawAPI.getSceneElements();
-            const appState = excalidrawAPI.getAppState();
-            const files = excalidrawAPI.getFiles();
-            exportToJSON({ elements, appState, files });
-          }
-        }}
-        onSettingsOpen={() => {}}
-        onSearchOpen={() => setSearchOpen(true)}
-        onKeyboardShortcuts={() => {}}
-        sidebarOpen={sidebarOpen}
-        onSidebarToggle={() => setSidebarOpen(!sidebarOpen)}
-        workspaceName={workspaceName}
-        onWorkspaceNameChange={setWorkspaceName}
-        isSaved={true}
-        canvasRef={{ current: canvasRef }}
-        gridEnabled={gridEnabled}
-        onGridToggle={() => {
-          if (excalidrawAPI) {
-            const current = excalidrawAPI.getAppState().gridModeEnabled;
-            excalidrawAPI.updateScene({
-              appState: { gridModeEnabled: !current },
+            exportToJSON({
+              elements: excalidrawAPI.getSceneElements(),
+              appState: excalidrawAPI.getAppState(),
+              files: excalidrawAPI.getFiles(),
             });
           }
         }}
+        onSettingsOpen={() => setSettingsOpen(true)}
+        onSearchOpen={() => setSearchOpen(true)}
+        onRecentFilesOpen={() => setRecentFilesOpen(true)}
+        sidebarOpen={sidebarOpen}
+        onSidebarToggle={() => setSidebarOpen((prev) => !prev)}
+        rightSidebarOpen={rightSidebarOpen}
+        onRightSidebarToggle={() => setRightSidebarOpen((prev) => !prev)}
+        workspaceName={workspaceName}
+        onWorkspaceNameChange={setWorkspaceName}
+        isSaved={true}
+        gridEnabled={gridEnabled}
+        onGridToggle={handleGridToggle}
         snapEnabled={snapEnabled}
-        onSnapToggle={() => {}}
+        onSnapToggle={handleSnapToggle}
         onNewFile={() => {
           if (excalidrawAPI) {
-            excalidrawAPI.updateScene({ elements: [], appState: {} });
+            excalidrawAPI.updateScene({
+              elements: [],
+              appState: { selectedElementIds: {} },
+              captureUpdate: CaptureUpdateAction.IMMEDIATELY,
+            });
             setWorkspaceName("Untitled");
           }
         }}
@@ -730,10 +1207,25 @@ const ExcalidrawWrapper = () => {
                 try {
                   const data = JSON.parse(ev.target?.result as string);
                   if (excalidrawAPI && data.elements) {
-                    excalidrawAPI.updateScene({ elements: data.elements });
-                    setWorkspaceName(
-                      file.name.replace(/\.(vs|parvezdraw|excalidraw)$/, ""),
+                    const name = file.name.replace(
+                      /\.(vs|parvezdraw|excalidraw)$/,
+                      "",
                     );
+                    excalidrawAPI.updateScene({
+                      elements: restoreElements(data.elements, null, {
+                        repairBindings: true,
+                      }),
+                      captureUpdate: CaptureUpdateAction.IMMEDIATELY,
+                    });
+                    setWorkspaceName(name);
+                    const storageKey = `${RECENT_DOC_PREFIX}${name}`;
+                    localStorage.setItem(storageKey, JSON.stringify(data));
+                    RecentFiles.addRecentFile({
+                      id: storageKey,
+                      name,
+                      storageKey,
+                      elementCount: data.elements.length,
+                    });
                   }
                 } catch {
                   console.error("Failed to open file");
@@ -744,48 +1236,27 @@ const ExcalidrawWrapper = () => {
           };
           input.click();
         }}
-        onSaveFile={() => {
-          if (excalidrawAPI) {
-            const elements = excalidrawAPI.getSceneElements();
-            const data = { type: "vision-suite", version: 1, elements };
-            const blob = new Blob([JSON.stringify(data)], {
-              type: "application/json",
-            });
-            const url = URL.createObjectURL(blob);
-            const a = document.createElement("a");
-            a.href = url;
-            a.download = `${workspaceName}.vs`;
-            a.click();
-            URL.revokeObjectURL(url);
-          }
-        }}
+        onSaveFile={handleSaveFile}
         isRecording={isRecording}
         onToggleRecording={toggleRecording}
         audioEnabled={audioEnabled}
-        onToggleAudio={() => setAudioEnabled(!audioEnabled)}
+        onToggleAudio={() => setAudioEnabled((prev) => !prev)}
         recordingTime={recordingTime}
       />
 
-      {/* Vision Suite Left Sidebar */}
+      {/* Unified Pixel-Locked Left Sidebar & Pen Anchor */}
       <LeftSidebar
         activeTool={activeTool}
         onToolSelect={handleToolSelect}
         onColorPaletteOpen={() => setColorPaletteOpen(true)}
         currentColor={currentColor}
         isSidebarVisible={sidebarOpen}
-        onToggleSidebar={() => setSidebarOpen(!sidebarOpen)}
+        onToggleSidebar={() => setSidebarOpen((prev) => !prev)}
         eyePosition={sidebarEyePosition}
+        onEyePositionChange={setSidebarEyePosition}
       />
 
-      {/* Floating eye button when sidebar hidden */}
-      <SidebarEyeButton
-        onClick={() => setSidebarOpen(true)}
-        isVisible={sidebarOpen}
-        position={sidebarEyePosition}
-        onPositionChange={setSidebarEyePosition}
-      />
-
-      {/* Excalidraw Canvas — positioned to account for new UI */}
+      {/* Canvas Container */}
       <div
         ref={canvasContainerRef}
         className="vd-canvas-container"
@@ -793,7 +1264,7 @@ const ExcalidrawWrapper = () => {
           position: "fixed",
           top: "var(--vd-topbar-height)",
           left: 0,
-          right: 0,
+          right: "var(--vd-right-rail-width)",
           bottom: "var(--vd-bottombar-height)",
         }}
       >
@@ -833,7 +1304,6 @@ const ExcalidrawWrapper = () => {
             }
           }}
         >
-          {/* Keep Excalidraw's internal UI hidden — we use our own */}
           <AppWelcomeScreen />
           <OverwriteConfirmDialog>
             <OverwriteConfirmDialog.Actions.ExportToImage />
@@ -880,41 +1350,91 @@ const ExcalidrawWrapper = () => {
         </Excalidraw>
       </div>
 
-      {/* Vision Suite Bottom Bar */}
+      {/* Right Sidebars (Collapsible Inspector/Arrange/Layers + Slim Activity Rail) */}
+      <PropertiesPanel
+        isOpen={rightSidebarOpen}
+        onToggleOpen={() => setRightSidebarOpen((prev) => !prev)}
+        activeTab={rightSidebarTab}
+        onTabChange={setRightSidebarTab}
+        selectedElements={selectedElements}
+        allElements={sceneElements}
+        canvasBackgroundColor={canvasBgColor}
+        onCanvasBackgroundChange={(color) => {
+          setCanvasBgColor(color);
+          excalidrawAPI?.updateScene({
+            appState: { viewBackgroundColor: color },
+          });
+        }}
+        gridEnabled={gridEnabled}
+        onGridToggle={handleGridToggle}
+        snapEnabled={snapEnabled}
+        onSnapToggle={handleSnapToggle}
+        defaultStrokeColor={currentColor}
+        defaultBackgroundColor={defaultBgColor}
+        defaultOpacity={defaultOpacity}
+        onUpdateDefaultStyle={(updates) => {
+          if (!excalidrawAPI) return;
+          const nextStroke = updates.strokeColor ?? currentColor;
+          const nextBg = updates.backgroundColor ?? defaultBgColor;
+          const nextOpacity = updates.opacity ?? defaultOpacity;
+          if (updates.strokeColor !== undefined) {
+            setCurrentColor(updates.strokeColor);
+          }
+          if (updates.backgroundColor !== undefined) {
+            setDefaultBgColor(updates.backgroundColor);
+          }
+          if (updates.opacity !== undefined) {
+            setDefaultOpacity(updates.opacity);
+          }
+          excalidrawAPI.updateScene({
+            appState: {
+              currentItemStrokeColor: nextStroke,
+              currentItemBackgroundColor: nextBg,
+              currentItemOpacity: nextOpacity,
+            },
+          });
+        }}
+        onUpdateElements={handleUpdateElements}
+        onSelectElement={handleSelectElement}
+        onDeleteElements={handleDeleteElements}
+        onDuplicateElements={handleDuplicateElements}
+        onBringForward={(ids) => handleShiftZOrder(ids, "forward")}
+        onSendBackward={(ids) => handleShiftZOrder(ids, "backward")}
+        onBringToFront={(ids) => handleShiftZOrder(ids, "front")}
+        onSendToBack={(ids) => handleShiftZOrder(ids, "back")}
+        onAlignElements={handleAlignElements}
+        onDistributeElements={handleDistributeElements}
+        onGroupElements={handleGroupElements}
+        onUngroupElements={handleUngroupElements}
+        onToggleLock={handleToggleLock}
+        onOpenRecentFiles={() => setRecentFilesOpen(true)}
+      />
+
+      {/* Bottom Status Bar */}
       <BottomBar
         zoom={zoom}
         onZoomIn={() => {
           if (excalidrawAPI) {
-            const currentZoom = excalidrawAPI.getAppState().zoom.value;
-            const newZoom = Math.min(
-              currentZoom * 1.2,
+            const next = Math.min(
+              excalidrawAPI.getAppState().zoom.value * 1.2,
               5,
-            ) as import("@prof/core/types").NormalizedZoomValue;
-            excalidrawAPI.updateScene({
-              appState: { zoom: { value: newZoom } },
-            });
+            ) as NormalizedZoomValue;
+            excalidrawAPI.updateScene({ appState: { zoom: { value: next } } });
           }
         }}
         onZoomOut={() => {
           if (excalidrawAPI) {
-            const currentZoom = excalidrawAPI.getAppState().zoom.value;
-            const newZoom = Math.max(
-              currentZoom / 1.2,
+            const next = Math.max(
+              excalidrawAPI.getAppState().zoom.value / 1.2,
               0.1,
-            ) as import("@prof/core/types").NormalizedZoomValue;
-            excalidrawAPI.updateScene({
-              appState: { zoom: { value: newZoom } },
-            });
+            ) as NormalizedZoomValue;
+            excalidrawAPI.updateScene({ appState: { zoom: { value: next } } });
           }
         }}
         onZoomReset={() => {
           if (excalidrawAPI) {
             excalidrawAPI.updateScene({
-              appState: {
-                zoom: {
-                  value: 1 as import("@prof/core/types").NormalizedZoomValue,
-                },
-              },
+              appState: { zoom: { value: 1 as NormalizedZoomValue } },
             });
           }
         }}
@@ -930,74 +1450,61 @@ const ExcalidrawWrapper = () => {
             }
           }
         }}
-        selectedCount={
-          appState?.selectedElementIds
-            ? Object.keys(appState.selectedElementIds).length
-            : 0
-        }
-        elementCount={
-          excalidrawAPI?.getSceneElementsIncludingDeleted()?.length ?? 0
-        }
+        selectedCount={selectedElements.length}
+        elementCount={nonDeletedCount}
+        rightSidebarOpen={rightSidebarOpen}
+        onRightSidebarToggle={() => setRightSidebarOpen((prev) => !prev)}
+      />
+
+      {/* Settings & Shortcuts Modal */}
+      <SettingsModal
+        isOpen={settingsOpen}
+        onClose={() => setSettingsOpen(false)}
+        appTheme={appTheme}
+        onThemeChange={setAppTheme}
+        gridEnabled={gridEnabled}
+        onGridToggle={handleGridToggle}
+        snapEnabled={snapEnabled}
+        onSnapToggle={handleSnapToggle}
+        onClearCanvas={() => {
+          excalidrawAPI?.updateScene({
+            elements: [],
+            appState: { selectedElementIds: {} },
+            captureUpdate: CaptureUpdateAction.IMMEDIATELY,
+          });
+        }}
+        onOpenRecentFiles={() => setRecentFilesOpen(true)}
       />
 
       <RecentFilesPanel
         isOpen={recentFilesOpen}
         onClose={() => setRecentFilesOpen(false)}
-        onOpenFile={(file) => {
-          setRecentFilesOpen(false);
-        }}
+        onOpenFile={handleOpenRecentFile}
       />
 
-      {/* Vision Suite Search Panel */}
       <CanvasSearch
         isOpen={searchOpen}
         onClose={() => setSearchOpen(false)}
-        onSelectElement={(elementId) => {
-          // Select the element in Excalidraw
-          if (excalidrawAPI) {
-            excalidrawAPI.updateScene({
-              appState: {
-                selectedElementIds: { [elementId]: true },
-              },
-            });
-            // Scroll to the element
-            const elements = excalidrawAPI.getSceneElements();
-            const element = elements.find((el) => el.id === elementId);
-            if (element) {
-              excalidrawAPI.setViewport({
-                target: [element],
-                fit: "scale-down",
-                animation: true,
-              });
-            }
-          }
-        }}
-        elements={(excalidrawAPI?.getSceneElements() || []) as any[]}
+        onSelectElement={(id) => handleSelectElement(id, true)}
+        elements={sceneElements as any[]}
       />
 
-      {/* Vision Suite Color Palette Panel */}
       <ColorPalettePanel
         isOpen={colorPaletteOpen}
         onClose={() => setColorPaletteOpen(false)}
         onSelectColor={(color) => {
           setCurrentColor(color);
           if (excalidrawAPI) {
-            const appState = excalidrawAPI.getAppState();
-            const selectedIds = appState.selectedElementIds;
-            const elements = excalidrawAPI.getSceneElements();
-            const updatedElements = elements.map((el) => {
-              if (selectedIds[el.id]) {
-                return {
-                  ...el,
-                  strokeColor: color,
-                };
-              }
-              return el;
-            });
-
+            const state = excalidrawAPI.getAppState();
+            const sel = state.selectedElementIds;
+            const elements = excalidrawAPI.getSceneElementsIncludingDeleted();
+            const updatedElements = elements.map((el) =>
+              sel[el.id] ? newElementWith(el, { strokeColor: color }) : el,
+            );
             excalidrawAPI.updateScene({
               elements: updatedElements,
               appState: { currentItemStrokeColor: color },
+              captureUpdate: CaptureUpdateAction.IMMEDIATELY,
             });
           }
           setColorPaletteOpen(false);

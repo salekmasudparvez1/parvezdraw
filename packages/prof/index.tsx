@@ -126,10 +126,12 @@ const ExcalidrawBase = (props: ExcalidrawProps) => {
     },
   };
 
-  if (canvasActions?.export) {
+  if (canvasActions?.export && UIOptions.canvasActions.export) {
     UIOptions.canvasActions.export.saveFileToDisk =
       canvasActions.export?.saveFileToDisk ??
-      DEFAULT_UI_OPTIONS.canvasActions.export.saveFileToDisk;
+      (typeof DEFAULT_UI_OPTIONS.canvasActions.export === "object"
+        ? DEFAULT_UI_OPTIONS.canvasActions.export.saveFileToDisk
+        : true);
   }
 
   if (

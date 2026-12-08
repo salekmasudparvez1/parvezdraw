@@ -49,10 +49,10 @@
   "homepage": ".",
   "prettier": "@excalidraw/prettier-config",
   "scripts": {
-    "dev": "npm run dev --workspace=excalidraw-app",
+    "dev": "npm run dev --workspace=parvezdraw-app",
     "build-node": "node ./scripts/build-node.js",
-    "build:app:docker": "npm run build:app:docker --workspace=excalidraw-app",
-    "build:app": "npm run build:app --workspace=excalidraw-app",
+    "build:app:docker": "npm run build:app:docker --workspace=parvezdraw-app",
+    "build:app": "npm run build:app --workspace=parvezdraw-app",
     "build:common": "npm run build:esm --workspace=packages/common",
     "build:element": "npm run build:esm --workspace=packages/element",
     "build:excalidraw": "npm run build:esm --workspace=packages/prof",
@@ -60,12 +60,12 @@
     "build:fractional-indexing": "npm run build:esm --workspace=packages/fractional-indexing",
     "build:laser-pointer": "npm run build:esm --workspace=packages/laser-pointer",
     "build:packages": "npm run build:common && npm run build:fractional-indexing && npm run build:laser-pointer && npm run build:math && npm run build:element && npm run build:excalidraw",
-    "build:version": "npm run build:version --workspace=excalidraw-app",
-    "build": "npm run build --workspace=excalidraw-app",
-    "build:preview": "npm run build:preview --workspace=excalidraw-app",
+    "build:version": "npm run build:version --workspace=parvezdraw-app",
+    "build": "npm run build --workspace=parvezdraw-app",
+    "build:preview": "npm run build:preview --workspace=parvezdraw-app",
     "lint": "tsc --noEmit -p excalidraw-app/tsconfig.json",
-    "start": "npm run start --workspace=excalidraw-app",
-    "start:production": "npm run start:production --workspace=excalidraw-app",
+    "start": "npm run start --workspace=parvezdraw-app",
+    "start:production": "npm run start:production --workspace=parvezdraw-app",
     "test:all": "npm run test:typecheck && npm run test:code && npm run test:other && npm run test:app -- --watch=false",
     "test:app": "vitest",
     "test:code": "eslint --max-warnings=0 --ext .js,.ts,.tsx .",
@@ -90,6 +90,7 @@
   },
   "dependencies": {
     "framer-motion": "12.42.2",
-    "lucide-react": "1.26.0"
+    "lucide-react": "1.26.0",
+    "workbox-window": "7.4.1"
   }
 }

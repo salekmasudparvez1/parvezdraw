@@ -7363,27 +7363,27 @@ class App extends React.Component<AppProps, AppState> {
     );
     if (lastPointerDownHittingLinkIcon && lastPointerUpHittingLinkIcon) {
       hideHyperlinkToolip();
-      let url = this.hitLinkElement.link;
+      const url = this.hitLinkElement.link;
       if (url) {
-        url = normalizeLink(url);
+        const safeUrl = normalizeLink(url);
         let customEvent;
         if (this.props.onLinkOpen) {
           customEvent = wrapEvent(EVENT.EXCALIDRAW_LINK, event.nativeEvent);
           this.props.onLinkOpen(
             {
               ...this.hitLinkElement,
-              link: url,
+              link: safeUrl,
             },
             customEvent,
           );
         }
         if (!customEvent?.defaultPrevented) {
-          const target = isLocalLink(url) ? "_self" : "_blank";
+          const target = isLocalLink(safeUrl) ? "_self" : "_blank";
           const newWindow = window.open(undefined, target);
           // https://mathiasbynens.github.io/rel-noopener/
           if (newWindow) {
             newWindow.opener = null;
-            newWindow.location = url;
+            newWindow.location = safeUrl;
           }
         }
       }

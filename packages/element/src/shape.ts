@@ -622,7 +622,7 @@ export const generateLinearCollisionShape = (
       return generator
         .curve(points as unknown as RoughPoint[], options)
         .sets[0].ops.slice(0, element.points.length)
-        .map((op, i) => {
+        .map((op: { op: string; data: number[] }, i: number) => {
           if (i === 0) {
             const p = pointRotateRads<GlobalPoint>(
               pointFrom<GlobalPoint>(
@@ -687,7 +687,7 @@ export const generateLinearCollisionShape = (
       return generator
         .curve(simplifiedPoints as [number, number][], options)
         .sets[0].ops.slice(0, element.points.length)
-        .map((op, i) => {
+        .map((op: { op: string; data: number[] }, i: number) => {
           if (i === 0) {
             const p = pointRotateRads<GlobalPoint>(
               pointFrom<GlobalPoint>(
@@ -1216,7 +1216,7 @@ const getVariableWidthFreedrawOutline = (
     thinning: VARIABLE_WIDTH_FREEDRAW.THINNING,
     smoothing: VARIABLE_WIDTH_FREEDRAW.SMOOTHING,
     streamline: getFreedrawStreamline(element),
-    easing: (t) => Math.sin((t * Math.PI) / 2), // https://easings.net/#easeOutSine
+    easing: (t: number) => Math.sin((t * Math.PI) / 2), // https://easings.net/#easeOutSine
     last: true,
   }) as [number, number][];
 };

@@ -24,7 +24,7 @@ interface TextWysiwygParams {
   element: ExcalidrawTextElement;
   excalidrawContainer: HTMLDivElement | null;
   app: AppClassProperties;
-  initialCaretSceneCoords?: { x: number; y: number };
+  initialCaretSceneCoords?: { x: number; y: number } | null;
   autoSelect?: boolean;
 }
 

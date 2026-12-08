@@ -1,11 +1,14 @@
 import { MIN_ZOOM, easeOut } from "@prof/common";
 import {
+  CaptureUpdateAction,
   getCommonBounds,
   getVisibleSceneBounds,
   isElementLink,
   parseElementLinkFromURL,
+  type CaptureUpdateActionType,
 } from "@prof/element";
 
+import type React from "react";
 import type { Bounds } from "@prof/common";
 import type {
   ExcalidrawElement,
@@ -119,16 +122,22 @@ export const zoomToFitBounds = ({
   bounds,
   appState,
   fitToViewport = false,
+  fit,
   viewportZoomFactor = 0.7,
   canvasOffsets,
 }: {
   bounds: Bounds;
   appState: AppState;
   fitToViewport?: boolean;
+  fit?: ViewportFit;
   viewportZoomFactor?: number;
   canvasOffsets?: Offsets;
 }): {
-  appState: Partial<AppState>;
+  captureUpdate: CaptureUpdateActionType;
+  appState: Pick<
+    AppState,
+    "scrollX" | "scrollY" | "zoom" | "width" | "height" | "scrollConstraints" | "userToFollow"
+  >;
 } => {
   const [minX, minY, maxX, maxY] = bounds;
   const width = Math.max(1, maxX - minX);
@@ -140,8 +149,11 @@ export const zoomToFitBounds = ({
     (usable.height * viewportZoomFactor) / height,
   );
 
+  const shouldScaleUp = fit === "contain" || fitToViewport;
   const nextZoom = getNormalizedZoom(
-    fitToViewport ? Math.max(MIN_ZOOM, fitZoom) : Math.max(MIN_ZOOM, Math.min(1, fitZoom)),
+    shouldScaleUp
+      ? Math.max(MIN_ZOOM, fitZoom)
+      : Math.max(MIN_ZOOM, Math.min(1, fitZoom)),
   );
 
   const centerX = (minX + maxX) / 2;
@@ -158,8 +170,14 @@ export const zoomToFitBounds = ({
   });
 
   return {
+    captureUpdate: CaptureUpdateAction.EVENTUALLY,
     appState: {
-      ...constrained,
+      scrollX: constrained.scrollX,
+      scrollY: constrained.scrollY,
+      zoom: constrained.zoom,
+      width: appState.width,
+      height: appState.height,
+      scrollConstraints: appState.scrollConstraints,
       userToFollow: null,
     },
   };
@@ -224,7 +242,7 @@ export const resolveViewportTarget = (
     target.length === 4 &&
     typeof target[0] === "number"
   ) {
-    return { bounds: target as Bounds, type: "bounds" };
+    return { bounds: target as unknown as Bounds, type: "bounds" };
   }
 
   const elements = (target as readonly ExcalidrawElement[]).filter(
@@ -373,7 +391,7 @@ export const setViewportToBounds = (
     offsets?: Offsets;
     animation?: SetViewportOptions["animation"];
   },
-  setAppState: (state: Partial<AppState>) => void,
+  setAppState: React.Component<any, AppState>["setState"],
   onComplete?: () => void,
 ) => {
   const targetViewport = computeTargetViewport(bounds, appState, {
@@ -437,7 +455,7 @@ export const setViewportToBounds = (
 
 export const animateToConstraints = (
   appState: AppState,
-  setAppState: (state: Partial<AppState>) => void,
+  setAppState: React.Component<any, AppState>["setState"],
 ) => {
   if (!appState.scrollConstraints || !isViewportOverscrolled(appState)) {
     return;

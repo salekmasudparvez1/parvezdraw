@@ -9,7 +9,7 @@
  * - Glass effects for panels and overlays
  */
 
-@import url('https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap');
+@import url('https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap');
 
 :root {
   /* ============================================
@@ -161,7 +161,7 @@
      TYPOGRAPHY SYSTEM
      ============================================ */
 
-  --vd-font-sans: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', system-ui, sans-serif;
+  --vd-font-sans: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', system-ui, sans-serif;
   --vd-font-mono: 'JetBrains Mono', 'SF Mono', 'Fira Code', monospace;
 
   /* Type scale */
@@ -275,12 +275,13 @@
   --vd-topbar-border: var(--vd-glass-border);
 
   /* Left sidebar */
-  --vd-sidebar-width: 56px;
+  --vd-sidebar-width: 54px;
   --vd-sidebar-bg: var(--vd-glass-bg);
   --vd-sidebar-border: var(--vd-glass-border);
 
-  /* Right panel */
-  --vd-panel-width: 280px;
+  /* Right panel & activity rail */
+  --vd-right-rail-width: 40px;
+  --vd-panel-width: 272px;
 
   /* Bottom bar */
   --vd-bottombar-height: 36px;
@@ -315,32 +316,32 @@
 
 .vd-theme--dark,
 [data-theme="dark"] {
-  /* Dark surfaces - VS Code inspired */
-  --vd-bg-canvas: #1e1e1e;
-  --vd-bg-primary: #252526;
-  --vd-bg-secondary: #2d2d2d;
-  --vd-bg-tertiary: #333333;
+  /* Dark surfaces - Studio Slate */
+  --vd-bg-canvas: #18181b;
+  --vd-bg-primary: #202024;
+  --vd-bg-secondary: #27272a;
+  --vd-bg-tertiary: #323238;
 
   /* Dark glass */
-  --vd-glass-bg: rgba(37, 37, 38, 0.85);
-  --vd-glass-border: rgba(60, 60, 60, 0.6);
-  --vd-glass-shadow: 0 4px 24px rgba(0, 0, 0, 0.3), 0 1px 2px rgba(0, 0, 0, 0.2);
+  --vd-glass-bg: rgba(28, 28, 32, 0.9);
+  --vd-glass-border: rgba(255, 255, 255, 0.1);
+  --vd-glass-shadow: 0 8px 28px rgba(0, 0, 0, 0.36), 0 1px 2px rgba(0, 0, 0, 0.24);
 
   /* Dark elevated */
-  --vd-elevated-bg: rgba(45, 45, 45, 0.95);
-  --vd-elevated-border: rgba(60, 60, 60, 0.8);
-  --vd-elevated-shadow: 0 8px 32px rgba(0, 0, 0, 0.35), 0 2px 4px rgba(0, 0, 0, 0.2);
+  --vd-elevated-bg: rgba(34, 34, 39, 0.96);
+  --vd-elevated-border: rgba(255, 255, 255, 0.12);
+  --vd-elevated-shadow: 0 10px 36px rgba(0, 0, 0, 0.44), 0 2px 6px rgba(0, 0, 0, 0.28);
 
-  /* Dark text - VS Code colors */
-  --vd-text-primary: #cccccc;
-  --vd-text-secondary: #858585;
-  --vd-text-tertiary: #6a6a6a;
-  --vd-text-disabled: #5a5a5a;
+  /* Dark text */
+  --vd-text-primary: #f1f5f9;
+  --vd-text-secondary: #94a3b8;
+  --vd-text-tertiary: #64748b;
+  --vd-text-disabled: #475569;
 
   /* Dark borders */
-  --vd-border-default: rgba(60, 60, 60, 0.8);
-  --vd-border-subtle: rgba(60, 60, 60, 0.4);
-  --vd-border-strong: rgba(60, 60, 60, 1);
+  --vd-border-default: rgba(255, 255, 255, 0.11);
+  --vd-border-subtle: rgba(255, 255, 255, 0.06);
+  --vd-border-strong: rgba(255, 255, 255, 0.18);
 
   /* Dark interactive - VS Code blue/orange */
   --vd-btn-primary-bg: var(--vd-blue-400);
