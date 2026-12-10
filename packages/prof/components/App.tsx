@@ -4154,9 +4154,16 @@ class App extends React.Component<AppProps, AppState> {
       // only create text if the second tap is within the threshold of the first tap
       // this prevents accidental text creation during dragging/selection
       if (distance <= DOUBLE_TAP_POSITION_THRESHOLD) {
-        // end lasso trail and deselect elements just in case
+        // end lasso trail; only deselect when tapping empty canvas so
+        // double-tapping a shape, text, or group enters editing cleanly
         this.lassoTrail.endPath();
-        this.deselectElements();
+        const touchSceneCoords = viewportCoordsToSceneCoords(
+          { clientX: touch.clientX, clientY: touch.clientY },
+          this.state,
+        );
+        if (!this.getElementAtPosition(touchSceneCoords.x, touchSceneCoords.y)) {
+          this.deselectElements();
+        }
 
         this.handleCanvasDoubleClick({
           clientX: touch.clientX,
@@ -6623,11 +6630,14 @@ class App extends React.Component<AppProps, AppState> {
 
     const elements = (
       opts?.includeBoundTextElement && opts?.includeLockedElements
-        ? this.scene.getNonDeletedElements()
+        ? this.scene
+            .getNonDeletedElements()
+            .filter((element) => !element.customData?.hidden)
         : this.scene
             .getNonDeletedElements()
             .filter(
               (element) =>
+                !element.customData?.hidden &&
                 (opts?.includeLockedElements || !element.locked) &&
                 (opts?.includeBoundTextElement ||
                   !(isTextElement(element) && element.containerId)),
@@ -11353,10 +11363,15 @@ class App extends React.Component<AppProps, AppState> {
 
             if (pointerDownState.hit.element) {
               // if using ctrl/cmd, select the hitElement only if we
-              // haven't box-selected anything else
+              // haven't box-selected anything else; never strip it if the box
+              // selection itself matched it
               if (!elementsWithinSelection.length) {
                 nextSelectedElementIds[pointerDownState.hit.element.id] = true;
-              } else {
+              } else if (
+                !elementsWithinSelection.some(
+                  (el) => el.id === pointerDownState.hit.element!.id,
+                )
+              ) {
                 delete nextSelectedElementIds[pointerDownState.hit.element.id];
               }
             }

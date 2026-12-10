@@ -113,6 +113,10 @@ export const getRenderOpacity = (
   pendingNodes: Readonly<PendingExcalidrawElements> | null,
   globalAlpha: number = 1,
 ) => {
+  if (element.customData?.hidden || containingFrame?.customData?.hidden) {
+    return 0;
+  }
+
   // multiplying frame opacity with element opacity to combine them
   // (e.g. frame 50% and element 50% opacity should result in 25% opacity)
   let opacity =
@@ -142,6 +146,7 @@ export interface ExcalidrawElementWithCanvas {
   canvasOffsetY: number;
   imageCrop: ExcalidrawImageElement["crop"] | null;
   containingFrameOpacity: number;
+  customData?: ExcalidrawElement["customData"];
 }
 
 const cappedElementCanvasSize = (
@@ -266,6 +271,7 @@ const generateElementCanvas = (
     containingFrameOpacity:
       getContainingFrame(element, elementsMap)?.opacity || 100,
     imageCrop: isImageElement(element) ? element.crop : null,
+    customData: element.customData,
   };
 };
 
@@ -513,12 +519,66 @@ const drawElementOnCanvas = (
           lineHeightPx,
         );
 
+        const textStrokeWidth = Number(
+          element.customData?.textStrokeWidth ?? 0,
+        );
+        const textStrokeColor = element.customData?.textStrokeColor as
+          | string
+          | undefined;
+        const textStrokeStyle = (element.customData?.textStrokeStyle ||
+          "solid") as string;
+        const hasTextStroke =
+          textStrokeWidth > 0 &&
+          Boolean(textStrokeColor) &&
+          textStrokeColor !== "transparent";
+        const isUnderlined = Boolean(element.customData?.underline);
+
         for (let index = 0; index < lines.length; index++) {
-          context.fillText(
-            lines[index],
-            horizontalOffset,
-            index * lineHeightPx + verticalOffset,
-          );
+          const lineY = index * lineHeightPx + verticalOffset;
+          if (hasTextStroke && textStrokeColor) {
+            context.save();
+            context.lineJoin = "round";
+            context.miterLimit = 2;
+            context.lineWidth = textStrokeWidth * 2;
+            context.strokeStyle = applyDarkModeFilter(
+              textStrokeColor,
+              renderConfig.theme === THEME.DARK,
+            );
+            if (textStrokeStyle === "dashed") {
+              context.setLineDash([
+                Math.max(4, textStrokeWidth * 3),
+                Math.max(3, textStrokeWidth * 2),
+              ]);
+            } else if (textStrokeStyle === "dotted") {
+              context.setLineDash([
+                Math.max(1.5, textStrokeWidth),
+                Math.max(2.5, textStrokeWidth * 1.8),
+              ]);
+            }
+            context.strokeText(lines[index], horizontalOffset, lineY);
+            context.restore();
+          }
+
+          context.fillText(lines[index], horizontalOffset, lineY);
+
+          if (isUnderlined && lines[index].length > 0) {
+            const lineWidth = context.measureText(lines[index]).width;
+            const startX =
+              element.textAlign === "center"
+                ? horizontalOffset - lineWidth / 2
+                : element.textAlign === "right"
+                ? horizontalOffset - lineWidth
+                : horizontalOffset;
+            const underlineY = lineY + Math.max(2, element.fontSize * 0.14);
+            context.save();
+            context.strokeStyle = context.fillStyle;
+            context.lineWidth = Math.max(1, element.fontSize * 0.07);
+            context.beginPath();
+            context.moveTo(startX, underlineY);
+            context.lineTo(startX + lineWidth, underlineY);
+            context.stroke();
+            context.restore();
+          }
         }
         context.restore();
         if (shouldTemporarilyAttach) {
@@ -562,7 +622,8 @@ const generateElementWithCanvas = (
     shouldRegenerateBecauseZoom ||
     prevElementWithCanvas.theme !== appState.theme ||
     prevElementWithCanvas.imageCrop !== imageCrop ||
-    prevElementWithCanvas.containingFrameOpacity !== containingFrameOpacity
+    prevElementWithCanvas.containingFrameOpacity !== containingFrameOpacity ||
+    prevElementWithCanvas.customData !== element.customData
   ) {
     const elementWithCanvas = generateElementCanvas(
       element,
@@ -738,18 +799,26 @@ export const renderElement = (
     case "magicframe":
     case "frame": {
       if (appState.frameRendering.enabled && appState.frameRendering.outline) {
+        const isArtboard = Boolean(element.customData?.isArtboard);
         context.save();
         context.translate(
           element.x + appState.scrollX,
           element.y + appState.scrollY,
         );
-        context.fillStyle = "rgba(0, 0, 200, 0.04)";
+        if (!isArtboard) {
+          context.fillStyle = "rgba(0, 0, 200, 0.04)";
+        }
 
-        context.lineWidth = FRAME_STYLE.strokeWidth / appState.zoom.value;
-        context.strokeStyle = applyDarkModeFilter(
-          FRAME_STYLE.strokeColor,
-          appState.theme === THEME.DARK,
-        );
+        context.lineWidth =
+          (isArtboard ? 1.25 : FRAME_STYLE.strokeWidth) / appState.zoom.value;
+        context.strokeStyle = isArtboard
+          ? appState.theme === THEME.DARK
+            ? "rgba(148, 163, 184, 0.55)"
+            : "rgba(100, 116, 139, 0.45)"
+          : applyDarkModeFilter(
+              FRAME_STYLE.strokeColor,
+              appState.theme === THEME.DARK,
+            );
 
         // TODO change later to only affect AI frames
         if (isMagicFrameElement(element)) {
@@ -759,7 +828,7 @@ export const renderElement = (
               : applyDarkModeFilter("#1d8264");
         }
 
-        if (FRAME_STYLE.radius && context.roundRect) {
+        if (!isArtboard && FRAME_STYLE.radius && context.roundRect) {
           context.beginPath();
           context.roundRect(
             0,

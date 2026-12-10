@@ -9,6 +9,7 @@ import {
   Trash2,
   Keyboard,
   FolderClock,
+  BoxSelect,
 } from "lucide-react";
 import { AnimatePresence, motion } from "framer-motion";
 import type { Theme } from "@prof/element/types";
@@ -22,6 +23,8 @@ interface SettingsModalProps {
   onGridToggle: () => void;
   snapEnabled: boolean;
   onSnapToggle: () => void;
+  boxSelectionMode: "contain" | "overlap";
+  onBoxSelectionModeChange: (mode: "contain" | "overlap") => void;
   onClearCanvas: () => void;
   onOpenRecentFiles: () => void;
 }
@@ -46,6 +49,8 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   onGridToggle,
   snapEnabled,
   onSnapToggle,
+  boxSelectionMode,
+  onBoxSelectionModeChange,
   onClearCanvas,
   onOpenRecentFiles,
 }) => {
@@ -146,6 +151,23 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                   >
                     <Magnet size={14} />
                     <span>Snap {snapEnabled ? "On" : "Off"}</span>
+                  </button>
+                </div>
+                <div className="vd-toggle-row" style={{ marginTop: 8 }}>
+                  <button
+                    type="button"
+                    className={`vd-chip-btn ${boxSelectionMode === "overlap" ? "vd-chip-btn--active" : ""}`}
+                    onClick={() => onBoxSelectionModeChange("overlap")}
+                  >
+                    <BoxSelect size={14} />
+                    <span>Box Select: Touch All</span>
+                  </button>
+                  <button
+                    type="button"
+                    className={`vd-chip-btn ${boxSelectionMode === "contain" ? "vd-chip-btn--active" : ""}`}
+                    onClick={() => onBoxSelectionModeChange("contain")}
+                  >
+                    <span>Box Select: Full Inside</span>
                   </button>
                 </div>
               </div>

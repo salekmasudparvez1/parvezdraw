@@ -130,7 +130,7 @@ export const getDefaultAppState = (): Omit<
     lockedMultiSelections: {},
     activeLockedId: null,
     bindMode: "orbit",
-    boxSelectionMode: "contain",
+    boxSelectionMode: "overlap",
   };
 };
 

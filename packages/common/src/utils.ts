@@ -110,11 +110,22 @@ export const getFontFamilyString = ({
 export const getFontString = ({
   fontSize,
   fontFamily,
+  customData,
+  fontStyle,
+  fontWeight,
 }: {
   fontSize: number;
   fontFamily: FontFamilyValues;
+  customData?: Record<string, any>;
+  fontStyle?: string;
+  fontWeight?: string | number;
 }) => {
-  return `${fontSize}px ${getFontFamilyString({ fontFamily })}` as FontString;
+  const resolvedStyle = fontStyle ?? (customData?.italic ? "italic" : "");
+  const resolvedWeight = fontWeight ?? (customData?.bold ? "700" : "");
+  const prefix = [resolvedStyle, resolvedWeight].filter(Boolean).join(" ");
+  return `${prefix ? `${prefix} ` : ""}${fontSize}px ${getFontFamilyString({
+    fontFamily,
+  })}` as FontString;
 };
 
 /** executes callback in the frame that's after the current one */

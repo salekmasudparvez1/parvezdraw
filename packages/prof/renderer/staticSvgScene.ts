@@ -677,6 +677,19 @@ const renderElementToSvg = (
             : element.textAlign === "right" || direction === "rtl"
             ? "end"
             : "start";
+        const textStrokeWidth = Number(
+          element.customData?.textStrokeWidth ?? 0,
+        );
+        const textStrokeColor = element.customData?.textStrokeColor as
+          | string
+          | undefined;
+        const textStrokeStyle = (element.customData?.textStrokeStyle ||
+          "solid") as string;
+        const hasTextStroke =
+          textStrokeWidth > 0 &&
+          Boolean(textStrokeColor) &&
+          textStrokeColor !== "transparent";
+
         for (let i = 0; i < lines.length; i++) {
           const text = svgRoot.ownerDocument.createElementNS(SVG_NS, "text");
           text.textContent = lines[i];
@@ -684,6 +697,15 @@ const renderElementToSvg = (
           text.setAttribute("y", `${i * lineHeightPx + verticalOffset}`);
           text.setAttribute("font-family", getFontFamilyString(element));
           text.setAttribute("font-size", `${element.fontSize}px`);
+          if (element.customData?.bold) {
+            text.setAttribute("font-weight", "700");
+          }
+          if (element.customData?.italic) {
+            text.setAttribute("font-style", "italic");
+          }
+          if (element.customData?.underline) {
+            text.setAttribute("text-decoration", "underline");
+          }
           text.setAttribute(
             "fill",
             applyDarkModeFilter(
@@ -691,8 +713,41 @@ const renderElementToSvg = (
               renderConfig.theme === THEME.DARK,
             ),
           );
+          if (hasTextStroke && textStrokeColor) {
+            text.setAttribute(
+              "stroke",
+              applyDarkModeFilter(
+                textStrokeColor,
+                renderConfig.theme === THEME.DARK,
+              ),
+            );
+            text.setAttribute("stroke-width", `${textStrokeWidth * 2}`);
+            text.setAttribute("stroke-linejoin", "round");
+            if (textStrokeStyle === "dashed") {
+              text.setAttribute(
+                "stroke-dasharray",
+                `${Math.max(4, textStrokeWidth * 3)} ${Math.max(
+                  3,
+                  textStrokeWidth * 2,
+                )}`,
+              );
+            } else if (textStrokeStyle === "dotted") {
+              text.setAttribute(
+                "stroke-dasharray",
+                `${Math.max(1.5, textStrokeWidth)} ${Math.max(
+                  2.5,
+                  textStrokeWidth * 1.8,
+                )}`,
+              );
+            }
+          }
           text.setAttribute("text-anchor", textAnchor);
-          text.setAttribute("style", "white-space: pre;");
+          text.setAttribute(
+            "style",
+            hasTextStroke
+              ? "white-space: pre; paint-order: stroke fill;"
+              : "white-space: pre;",
+          );
           text.setAttribute("direction", direction);
           text.setAttribute("dominant-baseline", "alphabetic");
           node.appendChild(text);
@@ -729,7 +784,7 @@ export const renderSceneToSvg = (
 
   // render elements
   elements
-    .filter((el) => !isIframeLikeElement(el))
+    .filter((el) => !isIframeLikeElement(el) && !el.customData?.hidden)
     .forEach((element) => {
       if (!element.isDeleted) {
         if (

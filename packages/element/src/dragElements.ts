@@ -328,12 +328,20 @@ export const dragNewElement = ({
     }
   }
 
-  if (width !== 0 && height !== 0) {
+  if (
+    newElement.type === "selection"
+      ? width !== 0 || height !== 0
+      : width !== 0 && height !== 0
+  ) {
+    const resolvedWidth =
+      newElement.type === "selection" ? Math.max(1, width) : width;
+    const resolvedHeight =
+      newElement.type === "selection" ? Math.max(1, height) : height;
     let imageInitialDimension = null;
     if (isImageElement(newElement)) {
       imageInitialDimension = {
-        initialWidth: width,
-        initialHeight: height,
+        initialWidth: resolvedWidth,
+        initialHeight: resolvedHeight,
       };
     }
 
@@ -342,8 +350,8 @@ export const dragNewElement = ({
       {
         x: newX + (originOffset?.x ?? 0),
         y: newY + (originOffset?.y ?? 0),
-        width,
-        height,
+        width: resolvedWidth,
+        height: resolvedHeight,
         ...textAutoResize,
         ...imageInitialDimension,
       },

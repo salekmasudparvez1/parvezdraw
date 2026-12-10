@@ -252,18 +252,20 @@ export const LeftSidebar: React.FC<LeftSidebarProps> = ({
     }
   };
 
+  const isCompactViewport = viewport.width <= 768;
+  const activeTrayWidth = isCompactViewport ? 98 : SIDEBAR_WIDTH;
   const clampedEye = clampEyePosition(eyePosition, viewport.width, viewport.height);
   const trayLeft = Math.min(
     Math.max(
       EDGE_MARGIN,
-      clampedEye.left - (SIDEBAR_WIDTH - EYE_BUTTON_SIZE) / 2,
+      clampedEye.left - (activeTrayWidth - EYE_BUTTON_SIZE) / 2,
     ),
-    Math.max(EDGE_MARGIN, viewport.width - SIDEBAR_WIDTH - EDGE_MARGIN),
+    Math.max(EDGE_MARGIN, viewport.width - activeTrayWidth - EDGE_MARGIN),
   );
   const trayTop = clampedEye.top + EYE_BUTTON_SIZE + TRAY_GAP;
   const trayMaxHeight = Math.max(
     180,
-    viewport.height - CANVAS_BOTTOM - trayTop,
+    viewport.height - CANVAS_BOTTOM - trayTop - (isCompactViewport ? 12 : 0),
   );
 
   return (

@@ -60,6 +60,7 @@ export const textWysiwyg = ({
     const fontString = getFontString({
       fontSize: element.fontSize,
       fontFamily: element.fontFamily,
+      customData: element.customData,
     }) as FontString;
 
     const lineHeight = element.lineHeight || getLineHeight(element.fontFamily);
@@ -74,6 +75,9 @@ export const textWysiwyg = ({
       minHeight: `${height}px`,
       font: fontString,
       fontSize: `${element.fontSize * zoomValue}px`,
+      fontWeight: element.customData?.bold ? "700" : "400",
+      fontStyle: element.customData?.italic ? "italic" : "normal",
+      textDecoration: element.customData?.underline ? "underline" : "none",
       lineHeight: `${lineHeight}`,
       textAlign: element.textAlign,
       color: element.strokeColor,
@@ -118,6 +122,7 @@ export const textWysiwyg = ({
           getFontString({
             fontSize: element.fontSize,
             fontFamily: element.fontFamily,
+            customData: element.customData,
           }) as FontString,
           Math.max(element.width, 1),
         );

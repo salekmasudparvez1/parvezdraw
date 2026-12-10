@@ -23,6 +23,8 @@ import {
   Pencil,
   PanelRight,
   PanelLeft,
+  MoreHorizontal,
+  Maximize2,
 } from "lucide-react";
 import { motion, AnimatePresence } from "framer-motion";
 import type { Theme } from "@prof/element/types";
@@ -52,6 +54,8 @@ interface TopBarProps {
   onGridToggle?: () => void;
   snapEnabled?: boolean;
   onSnapToggle?: () => void;
+  canvasSizeLabel?: string;
+  onCanvasSizeOpen?: () => void;
   onNewFile?: () => void;
   onOpenFile?: () => void;
   onSaveFile?: () => void;
@@ -107,6 +111,8 @@ export const TopBar: React.FC<TopBarProps> = ({
   onGridToggle,
   snapEnabled = false,
   onSnapToggle,
+  canvasSizeLabel = "Infinite",
+  onCanvasSizeOpen,
   onNewFile,
   onOpenFile,
   onSaveFile,
@@ -118,6 +124,7 @@ export const TopBar: React.FC<TopBarProps> = ({
 }) => {
   const isDark = theme === "dark";
   const [fileMenuOpen, setFileMenuOpen] = useState(false);
+  const [moreMenuOpen, setMoreMenuOpen] = useState(false);
   const [isEditingName, setIsEditingName] = useState(false);
   const [editName, setEditName] = useState(workspaceName);
   const inputRef = useRef<HTMLInputElement>(null);
@@ -378,12 +385,12 @@ export const TopBar: React.FC<TopBarProps> = ({
           </svg>
         </button>
 
-        <div className="vd-divider--vertical" />
+        <div className="vd-divider--vertical vd-topbar__desktop-only" />
 
         {/* Grid / Snap */}
         <button
           type="button"
-          className={`vd-btn vd-btn--ghost vd-btn--sm ${gridEnabled ? "vd-btn--active" : ""}`}
+          className={`vd-btn vd-btn--ghost vd-btn--sm vd-topbar__desktop-only ${gridEnabled ? "vd-btn--active" : ""}`}
           onClick={onGridToggle}
           title="Toggle grid"
           aria-pressed={gridEnabled}
@@ -393,7 +400,7 @@ export const TopBar: React.FC<TopBarProps> = ({
         </button>
         <button
           type="button"
-          className={`vd-btn vd-btn--ghost vd-btn--sm ${snapEnabled ? "vd-btn--active" : ""}`}
+          className={`vd-btn vd-btn--ghost vd-btn--sm vd-topbar__desktop-only ${snapEnabled ? "vd-btn--active" : ""}`}
           onClick={onSnapToggle}
           title="Toggle object snapping"
           aria-pressed={snapEnabled}
@@ -403,8 +410,19 @@ export const TopBar: React.FC<TopBarProps> = ({
         </button>
       </div>
 
-      {/* Center — Search */}
+      {/* Center — Search & Canvas Size */}
       <div className="vd-topbar__center">
+        {onCanvasSizeOpen && (
+          <button
+            type="button"
+            className="vd-btn vd-btn--ghost vd-btn--sm vd-topbar__size-btn vd-topbar__desktop-only"
+            onClick={onCanvasSizeOpen}
+            title="Change fixed canvas size (A4, Reels, Post, Custom)"
+          >
+            <Maximize2 size={13} />
+            <span className="vd-tabular">{canvasSizeLabel}</span>
+          </button>
+        )}
         <button
           type="button"
           className="vd-btn vd-btn--ghost vd-topbar__search"
@@ -412,7 +430,7 @@ export const TopBar: React.FC<TopBarProps> = ({
           title="Search canvas objects (Ctrl+K)"
         >
           <Search size={13} />
-          <span>Search</span>
+          <span className="vd-topbar__search-label">Search</span>
           <kbd className="vd-topbar__kbd">Ctrl+K</kbd>
         </button>
       </div>
@@ -421,7 +439,7 @@ export const TopBar: React.FC<TopBarProps> = ({
       <div className="vd-topbar__right">
         <button
           type="button"
-          className={`vd-btn vd-btn--ghost vd-btn--sm ${isRecording ? "vd-recording-active" : ""}`}
+          className={`vd-btn vd-btn--ghost vd-btn--sm vd-topbar__desktop-only ${isRecording ? "vd-recording-active" : ""}`}
           onClick={onToggleRecording}
           title={isRecording ? "Stop recording" : "Start recording (60fps)"}
         >
@@ -440,7 +458,7 @@ export const TopBar: React.FC<TopBarProps> = ({
 
         <button
           type="button"
-          className={`vd-btn vd-btn--icon vd-btn--ghost vd-btn--sm ${!audioEnabled ? "vd-recording-muted" : ""}`}
+          className={`vd-btn vd-btn--icon vd-btn--ghost vd-btn--sm vd-topbar__desktop-only ${!audioEnabled ? "vd-recording-muted" : ""}`}
           onClick={onToggleAudio}
           title={audioEnabled ? "Microphone on" : "Microphone off"}
           aria-label={audioEnabled ? "Mute microphone" : "Unmute microphone"}
@@ -448,11 +466,11 @@ export const TopBar: React.FC<TopBarProps> = ({
           {audioEnabled ? <Mic size={14} /> : <MicOff size={14} />}
         </button>
 
-        <div className="vd-divider--vertical" />
+        <div className="vd-divider--vertical vd-topbar__desktop-only" />
 
         <button
           type="button"
-          className={`vd-btn vd-btn--icon vd-btn--ghost vd-btn--sm ${sidebarOpen ? "vd-btn--active" : ""}`}
+          className={`vd-btn vd-btn--icon vd-btn--ghost vd-btn--sm vd-topbar__desktop-only ${sidebarOpen ? "vd-btn--active" : ""}`}
           onClick={onSidebarToggle}
           title={sidebarOpen ? "Hide left tools" : "Show left tools"}
           aria-label={sidebarOpen ? "Hide left tools" : "Show left tools"}
@@ -465,8 +483,8 @@ export const TopBar: React.FC<TopBarProps> = ({
           type="button"
           className={`vd-btn vd-btn--icon vd-btn--ghost vd-btn--sm ${rightSidebarOpen ? "vd-btn--active" : ""}`}
           onClick={onRightSidebarToggle}
-          title={rightSidebarOpen ? "Hide right inspector" : "Show right inspector"}
-          aria-label={rightSidebarOpen ? "Hide right inspector" : "Show right inspector"}
+          title={rightSidebarOpen ? "Hide inspector" : "Show inspector"}
+          aria-label={rightSidebarOpen ? "Hide inspector" : "Show inspector"}
           aria-pressed={rightSidebarOpen}
         >
           <PanelRight size={15} />
@@ -474,7 +492,7 @@ export const TopBar: React.FC<TopBarProps> = ({
 
         <button
           type="button"
-          className="vd-btn vd-btn--icon vd-btn--ghost vd-btn--sm"
+          className="vd-btn vd-btn--icon vd-btn--ghost vd-btn--sm vd-topbar__desktop-only"
           onClick={onThemeToggle}
           title={`Switch to ${isDark ? "light" : "dark"} mode`}
           aria-label={`Switch to ${isDark ? "light" : "dark"} mode`}
@@ -484,13 +502,156 @@ export const TopBar: React.FC<TopBarProps> = ({
 
         <button
           type="button"
-          className="vd-btn vd-btn--icon vd-btn--ghost vd-btn--sm"
+          className="vd-btn vd-btn--icon vd-btn--ghost vd-btn--sm vd-topbar__desktop-only"
           onClick={onSettingsOpen}
           title="Settings & Shortcuts"
           aria-label="Settings & Shortcuts"
         >
           <Settings size={15} />
         </button>
+
+        {/* Mobile / Compact Overflow Menu */}
+        <div className="vd-topbar__dropdown vd-topbar__mobile-only">
+          <button
+            type="button"
+            className="vd-btn vd-btn--icon vd-btn--ghost vd-btn--sm"
+            onClick={() => setMoreMenuOpen((prev) => !prev)}
+            title="More options"
+            aria-label="More options"
+            aria-expanded={moreMenuOpen}
+          >
+            <MoreHorizontal size={16} />
+          </button>
+
+          <AnimatePresence>
+            {moreMenuOpen && (
+              <>
+                <div
+                  className="vd-topbar__dropdown-backdrop"
+                  onClick={() => setMoreMenuOpen(false)}
+                />
+                <motion.div
+                  className="vd-menu"
+                  initial={{ opacity: 0, y: -4, scale: 0.98 }}
+                  animate={{ opacity: 1, y: 0, scale: 1 }}
+                  exit={{ opacity: 0, y: -4, scale: 0.98 }}
+                  transition={{ duration: 0.12 }}
+                  style={{
+                    position: "absolute",
+                    top: "100%",
+                    right: 0,
+                    marginTop: 4,
+                    minWidth: 205,
+                  }}
+                >
+                  {onCanvasSizeOpen && (
+                    <button
+                      type="button"
+                      className="vd-menu-item"
+                      onClick={() => {
+                        onCanvasSizeOpen();
+                        setMoreMenuOpen(false);
+                      }}
+                    >
+                      <Maximize2 size={14} />
+                      <span>Canvas Size ({canvasSizeLabel})</span>
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    className="vd-menu-item"
+                    onClick={() => {
+                      onSearchOpen();
+                      setMoreMenuOpen(false);
+                    }}
+                  >
+                    <Search size={14} />
+                    <span>Search Objects</span>
+                  </button>
+                  <button
+                    type="button"
+                    className={`vd-menu-item ${sidebarOpen ? "vd-menu-item--active" : ""}`}
+                    onClick={() => {
+                      onSidebarToggle();
+                      setMoreMenuOpen(false);
+                    }}
+                  >
+                    <PanelLeft size={14} />
+                    <span>{sidebarOpen ? "Hide Tool Tray" : "Show Tool Tray"}</span>
+                  </button>
+                  <button
+                    type="button"
+                    className={`vd-menu-item ${gridEnabled ? "vd-menu-item--active" : ""}`}
+                    onClick={() => {
+                      onGridToggle?.();
+                      setMoreMenuOpen(false);
+                    }}
+                  >
+                    <Grid3X3 size={14} />
+                    <span>{gridEnabled ? "Hide Grid" : "Show Grid"}</span>
+                  </button>
+                  <button
+                    type="button"
+                    className={`vd-menu-item ${snapEnabled ? "vd-menu-item--active" : ""}`}
+                    onClick={() => {
+                      onSnapToggle?.();
+                      setMoreMenuOpen(false);
+                    }}
+                  >
+                    <Magnet size={14} />
+                    <span>{snapEnabled ? "Snap On" : "Snap Off"}</span>
+                  </button>
+                  <div className="vd-menu-separator" />
+                  <button
+                    type="button"
+                    className={`vd-menu-item ${isRecording ? "vd-menu-item--active" : ""}`}
+                    onClick={() => {
+                      onToggleRecording?.();
+                      setMoreMenuOpen(false);
+                    }}
+                  >
+                    <Circle size={12} fill="#ef4444" color="#ef4444" />
+                    <span>{isRecording ? `Stop (${recordingTime})` : "Start Recording"}</span>
+                  </button>
+                  <button
+                    type="button"
+                    className="vd-menu-item"
+                    onClick={() => {
+                      onToggleAudio?.();
+                      setMoreMenuOpen(false);
+                    }}
+                  >
+                    {audioEnabled ? <Mic size={14} /> : <MicOff size={14} />}
+                    <span>{audioEnabled ? "Mic On" : "Mic Off"}</span>
+                  </button>
+                  <div className="vd-menu-separator" />
+                  <button
+                    type="button"
+                    className="vd-menu-item"
+                    onClick={() => {
+                      onThemeToggle();
+                      setMoreMenuOpen(false);
+                    }}
+                  >
+                    {isDark ? <Sun size={14} /> : <Moon size={14} />}
+                    <span>{isDark ? "Light Mode" : "Dark Mode"}</span>
+                  </button>
+                  <button
+                    type="button"
+                    className="vd-menu-item"
+                    onClick={() => {
+                      onSettingsOpen();
+                      setMoreMenuOpen(false);
+                    }}
+                  >
+                    <Settings size={14} />
+                    <span>Settings & Shortcuts</span>
+                  </button>
+                </motion.div>
+              </>
+            )}
+          </AnimatePresence>
+        </div>
       </div>
     </div>
   );

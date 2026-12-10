@@ -33,18 +33,16 @@ import {
   PanelRightClose,
   PanelRightOpen,
   FolderClock,
-  Square,
-  Circle,
-  Diamond,
-  Minus,
-  ArrowUpRight,
-  Pen,
-  Image as ImageIcon,
-  Frame,
   Grid3X3,
   Magnet,
-  Crosshair,
   RotateCcw,
+  Bold,
+  Italic,
+  Underline,
+  BoxSelect,
+  X,
+  Maximize2,
+  ArrowLeftRight,
 } from "lucide-react";
 import { motion, AnimatePresence } from "framer-motion";
 import { FONT_FAMILY, ROUNDNESS } from "@prof/common";
@@ -55,6 +53,7 @@ import type {
   StrokeStyle,
   TextAlign,
 } from "@prof/element/types";
+import { LayersPanel } from "./LayersPanel";
 
 export type RightSidebarTab = "style" | "arrange" | "layers";
 
@@ -65,36 +64,68 @@ export interface RightSidebarProps {
   onTabChange: (tab: RightSidebarTab) => void;
   selectedElements: readonly ExcalidrawElement[];
   allElements: readonly ExcalidrawElement[];
+  selectedGroupIds: Readonly<{ [groupId: string]: boolean }>;
   canvasBackgroundColor: string;
   onCanvasBackgroundChange: (color: string) => void;
   gridEnabled: boolean;
   onGridToggle: () => void;
   snapEnabled: boolean;
   onSnapToggle: () => void;
+  boxSelectionMode: "contain" | "overlap";
+  onBoxSelectionModeChange: (mode: "contain" | "overlap") => void;
+  artboardInfo?: {
+    presetId?: string;
+    width: number;
+    height: number;
+    name?: string;
+  } | null;
+  onOpenCanvasSetup?: () => void;
+  onFlipCanvasOrientation?: () => void;
   defaultStrokeColor: string;
   defaultBackgroundColor: string;
   defaultOpacity: number;
+  defaultStrokeWidth: number;
+  defaultStrokeStyle: StrokeStyle;
+  defaultFontFamily: FontFamilyValues;
   onUpdateDefaultStyle: (updates: {
     strokeColor?: string;
     backgroundColor?: string;
     opacity?: number;
+    strokeWidth?: number;
+    strokeStyle?: StrokeStyle;
+    fontFamily?: FontFamilyValues;
   }) => void;
   onUpdateElements: (ids: string[], updates: Record<string, any>) => void;
-  onSelectElement: (id: string, focus?: boolean) => void;
+  onSelectElements: (
+    ids: string[],
+    opts?: {
+      focus?: boolean;
+      groupIds?: Record<string, boolean>;
+      editingGroupId?: string | null;
+    },
+  ) => void;
+  onToggleVisibility: (ids: string[], hidden?: boolean) => void;
+  onRenameElement: (id: string, name: string) => void;
+  onRenameGroup: (groupId: string, name: string) => void;
   onDeleteElements: (ids: string[]) => void;
   onDuplicateElements: (ids: string[]) => void;
   onBringForward: (ids: string[]) => void;
   onSendBackward: (ids: string[]) => void;
   onBringToFront: (ids: string[]) => void;
   onSendToBack: (ids: string[]) => void;
+  onReorderLayerBlock: (
+    movingIds: string[],
+    targetIds: string[],
+    position: "before" | "after",
+  ) => void;
   onAlignElements: (
     axis: "x" | "y",
     position: "start" | "center" | "end",
   ) => void;
   onDistributeElements: (axis: "x" | "y") => void;
   onGroupElements: (ids: string[]) => void;
-  onUngroupElements: (ids: string[]) => void;
-  onToggleLock: (ids: string[]) => void;
+  onUngroupElements: (ids: string[], specificGroupId?: string) => void;
+  onToggleLock: (ids: string[], locked?: boolean) => void;
   onOpenRecentFiles: () => void;
 }
 
@@ -280,44 +311,6 @@ const SliderInput: React.FC<{
   );
 };
 
-const getElementLayerIcon = (type: string) => {
-  switch (type) {
-    case "rectangle":
-      return <Square size={13} />;
-    case "ellipse":
-      return <Circle size={13} />;
-    case "diamond":
-      return <Diamond size={13} />;
-    case "line":
-      return <Minus size={13} />;
-    case "arrow":
-      return <ArrowUpRight size={13} />;
-    case "freedraw":
-      return <Pen size={13} />;
-    case "text":
-      return <Type size={13} />;
-    case "image":
-      return <ImageIcon size={13} />;
-    case "frame":
-    case "magicframe":
-      return <Frame size={13} />;
-    default:
-      return <Square size={13} />;
-  }
-};
-
-const getElementDisplayLabel = (el: ExcalidrawElement, index: number) => {
-  if ("text" in el && typeof el.text === "string" && el.text.trim()) {
-    const line = el.text.trim().split("\n")[0];
-    return line.length > 22 ? `${line.slice(0, 22)}...` : line;
-  }
-  if ("name" in el && typeof el.name === "string" && el.name.trim()) {
-    return el.name.trim();
-  }
-  const formatted = el.type.charAt(0).toUpperCase() + el.type.slice(1);
-  return `${formatted} ${index}`;
-};
-
 export const PropertiesPanel: React.FC<RightSidebarProps> = ({
   isOpen,
   onToggleOpen,
@@ -325,24 +318,37 @@ export const PropertiesPanel: React.FC<RightSidebarProps> = ({
   onTabChange,
   selectedElements,
   allElements,
+  selectedGroupIds,
   canvasBackgroundColor,
   onCanvasBackgroundChange,
   gridEnabled,
   onGridToggle,
   snapEnabled,
   onSnapToggle,
+  boxSelectionMode,
+  onBoxSelectionModeChange,
+  artboardInfo,
+  onOpenCanvasSetup,
+  onFlipCanvasOrientation,
   defaultStrokeColor,
   defaultBackgroundColor,
   defaultOpacity,
+  defaultStrokeWidth,
+  defaultStrokeStyle,
+  defaultFontFamily,
   onUpdateDefaultStyle,
   onUpdateElements,
-  onSelectElement,
+  onSelectElements,
+  onToggleVisibility,
+  onRenameElement,
+  onRenameGroup,
   onDeleteElements,
   onDuplicateElements,
   onBringForward,
   onSendBackward,
   onBringToFront,
   onSendToBack,
+  onReorderLayerBlock,
   onAlignElements,
   onDistributeElements,
   onGroupElements,
@@ -351,23 +357,50 @@ export const PropertiesPanel: React.FC<RightSidebarProps> = ({
   onOpenRecentFiles,
 }) => {
   const nonDeletedElements = useMemo(
-    () => allElements.filter((el) => !el.isDeleted),
+    () =>
+      allElements.filter(
+        (el) =>
+          !el.isDeleted &&
+          !(el.type === "text" && "containerId" in el && el.containerId),
+      ),
     [allElements],
-  );
-  const reversedLayers = useMemo(
-    () => [...nonDeletedElements].reverse(),
-    [nonDeletedElements],
   );
 
   const selectedIds = useMemo(
     () => selectedElements.map((e) => e.id),
     [selectedElements],
   );
+  const selectedIdSet = useMemo(() => new Set(selectedIds), [selectedIds]);
   const primary = selectedElements[0];
   const isMultiSelect = selectedElements.length > 1;
   const hasLocked = selectedElements.some((el) => el.locked);
   const hasGroup = selectedElements.some((el) => el.groupIds.length > 0);
-  const hasText = selectedElements.some((el) => el.type === "text");
+
+  // Include both standalone text elements and bound text inside selected containers
+  const textTargetElements = useMemo(() => {
+    const directText = selectedElements.filter((el) => el.type === "text");
+    const boundText = allElements.filter(
+      (el) =>
+        !el.isDeleted &&
+        el.type === "text" &&
+        "containerId" in el &&
+        el.containerId &&
+        selectedIdSet.has(el.containerId),
+    );
+    const seen = new Set<string>();
+    const combined: ExcalidrawElement[] = [];
+    for (const el of [...directText, ...boundText]) {
+      if (!seen.has(el.id)) {
+        seen.add(el.id);
+        combined.push(el);
+      }
+    }
+    return combined;
+  }, [selectedElements, allElements, selectedIdSet]);
+
+  const primaryText = textTargetElements[0] as any;
+  const hasText = textTargetElements.length > 0;
+
   const supportsRoundness = selectedElements.some(
     (el) =>
       el.type === "rectangle" ||
@@ -380,6 +413,31 @@ export const PropertiesPanel: React.FC<RightSidebarProps> = ({
     if (selectedIds.length > 0) {
       onUpdateElements(selectedIds, updates);
     }
+  };
+
+  const handleTextBatchUpdate = (updates: Record<string, any>) => {
+    if (textTargetElements.length > 0) {
+      onUpdateElements(
+        textTargetElements.map((el) => el.id),
+        updates,
+      );
+    }
+  };
+
+  const handleTextCustomDataUpdate = (patch: Record<string, any>) => {
+    if (textTargetElements.length === 0) return;
+    // Update each text element preserving its own existing customData keys
+    const byKey = new Map<string, string[]>();
+    for (const el of textTargetElements) {
+      const nextData = { ...(el.customData || {}), ...patch };
+      const sig = JSON.stringify(nextData);
+      const list = byKey.get(sig) || [];
+      list.push(el.id);
+      byKey.set(sig, list);
+    }
+    byKey.forEach((ids, sig) => {
+      onUpdateElements(ids, { customData: JSON.parse(sig) });
+    });
   };
 
   const handleRoundnessChange = (mode: "sharp" | "round") => {
@@ -403,17 +461,35 @@ export const PropertiesPanel: React.FC<RightSidebarProps> = ({
 
   return (
     <aside className="vd-right-dock vd-no-select" aria-label="Right sidebars">
+      {/* Mobile backdrop scrim when sheet is open */}
+      <AnimatePresence>
+        {isOpen && (
+          <motion.div
+            key="vd-mobile-sheet-backdrop"
+            className="vd-mobile-sheet-backdrop"
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            transition={{ duration: 0.15 }}
+            onClick={onToggleOpen}
+          />
+        )}
+      </AnimatePresence>
+
       {/* Collapsible Inspector / Arrange / Layers Drawer */}
       <AnimatePresence initial={false}>
         {isOpen && (
           <motion.div
             key="vd-right-drawer"
             className="vd-properties-panel"
-            initial={{ x: 268, opacity: 0.4 }}
-            animate={{ x: 0, opacity: 1 }}
-            exit={{ x: 268, opacity: 0.4 }}
+            initial={{ opacity: 0.4, x: 24 }}
+            animate={{ opacity: 1, x: 0 }}
+            exit={{ opacity: 0.4, x: 24 }}
             transition={{ duration: 0.17, ease: [0.16, 1, 0.3, 1] }}
           >
+            <div className="vd-mobile-sheet-handle" onClick={onToggleOpen} aria-hidden="true">
+              <span />
+            </div>
             {/* Header */}
             <div className="pd-properties-panel__header">
               <div className="vd-right-header-info">
@@ -431,10 +507,11 @@ export const PropertiesPanel: React.FC<RightSidebarProps> = ({
                 type="button"
                 className="vd-btn vd-btn--icon vd-btn--ghost vd-btn--sm"
                 onClick={onToggleOpen}
-                title="Collapse right sidebar"
-                aria-label="Collapse right sidebar"
+                title="Collapse panel"
+                aria-label="Collapse panel"
               >
-                <PanelRightClose size={14} />
+                <span className="vd-desktop-only-icon"><PanelRightClose size={14} /></span>
+                <span className="vd-mobile-only-icon"><X size={15} /></span>
               </button>
             </div>
 
@@ -484,6 +561,48 @@ export const PropertiesPanel: React.FC<RightSidebarProps> = ({
                 <>
                   {selectedElements.length === 0 ? (
                     <>
+                      {onOpenCanvasSetup && (
+                        <Section title="Canvas Size" icon={<Maximize2 size={14} />}>
+                          <div className="vd-canvas-size-summary">
+                            <div className="vd-canvas-size-summary__name">
+                              {artboardInfo?.name || "Infinite Whiteboard"}
+                            </div>
+                            <div className="vd-canvas-size-summary__dims vd-tabular">
+                              {artboardInfo
+                                ? `${Math.round(artboardInfo.width)} × ${Math.round(
+                                    artboardInfo.height,
+                                  )} px · ${
+                                    artboardInfo.height >= artboardInfo.width
+                                      ? "Portrait"
+                                      : "Landscape"
+                                  }`
+                                : "Unbounded freeform workspace"}
+                            </div>
+                          </div>
+                          <div className="vd-toggle-row">
+                            <button
+                              type="button"
+                              className="vd-chip-btn vd-chip-btn--active"
+                              onClick={onOpenCanvasSetup}
+                            >
+                              <Maximize2 size={12} />
+                              <span>Change Size</span>
+                            </button>
+                            {artboardInfo && onFlipCanvasOrientation && (
+                              <button
+                                type="button"
+                                className="vd-chip-btn"
+                                onClick={onFlipCanvasOrientation}
+                                title="Flip Portrait / Landscape"
+                              >
+                                <ArrowLeftRight size={12} />
+                                <span>Flip</span>
+                              </button>
+                            )}
+                          </div>
+                        </Section>
+                      )}
+
                       <Section title="Canvas Background" icon={<Paintbrush size={14} />}>
                         <ColorPickerRow
                           value={canvasBackgroundColor}
@@ -508,6 +627,38 @@ export const PropertiesPanel: React.FC<RightSidebarProps> = ({
                             <span>Snap</span>
                           </button>
                         </div>
+                        <div style={{ marginTop: 10 }}>
+                          <span className="pd-properties-panel__label">
+                            Area Box Selection
+                          </span>
+                          <div className="vd-segmented-row">
+                            <button
+                              type="button"
+                              className={`vd-chip-btn ${
+                                boxSelectionMode === "overlap"
+                                  ? "vd-chip-btn--active"
+                                  : ""
+                              }`}
+                              onClick={() => onBoxSelectionModeChange("overlap")}
+                              title="Select everything touched or enclosed by the selection area"
+                            >
+                              <BoxSelect size={12} />
+                              <span>Touch / Overlap</span>
+                            </button>
+                            <button
+                              type="button"
+                              className={`vd-chip-btn ${
+                                boxSelectionMode === "contain"
+                                  ? "vd-chip-btn--active"
+                                  : ""
+                              }`}
+                              onClick={() => onBoxSelectionModeChange("contain")}
+                              title="Only select items 100% inside the selection area"
+                            >
+                              <span>Full Contain</span>
+                            </button>
+                          </div>
+                        </div>
                       </Section>
 
                       <Section title="Default New Shape" icon={<PenLine size={14} />}>
@@ -518,6 +669,39 @@ export const PropertiesPanel: React.FC<RightSidebarProps> = ({
                             onUpdateDefaultStyle({ strokeColor })
                           }
                         />
+                        <SliderInput
+                          label="Stroke Width"
+                          value={defaultStrokeWidth}
+                          min={1}
+                          max={20}
+                          unit="px"
+                          onChange={(strokeWidth) =>
+                            onUpdateDefaultStyle({ strokeWidth })
+                          }
+                        />
+                        <div style={{ marginBottom: 10 }}>
+                          <span className="pd-properties-panel__label">Stroke Type</span>
+                          <div className="vd-segmented-row">
+                            {(["solid", "dashed", "dotted"] as StrokeStyle[]).map(
+                              (style) => (
+                                <button
+                                  key={style}
+                                  type="button"
+                                  className={`vd-chip-btn ${
+                                    defaultStrokeStyle === style
+                                      ? "vd-chip-btn--active"
+                                      : ""
+                                  }`}
+                                  onClick={() =>
+                                    onUpdateDefaultStyle({ strokeStyle: style })
+                                  }
+                                >
+                                  {style.charAt(0).toUpperCase() + style.slice(1)}
+                                </button>
+                              ),
+                            )}
+                          </div>
+                        </div>
                         <ColorPickerRow
                           label="Fill"
                           value={defaultBackgroundColor}
@@ -534,6 +718,32 @@ export const PropertiesPanel: React.FC<RightSidebarProps> = ({
                           unit="%"
                           onChange={(opacity) => onUpdateDefaultStyle({ opacity })}
                         />
+                        <div>
+                          <span className="pd-properties-panel__label">Default Font</span>
+                          <div className="vd-segmented-row">
+                            {[
+                              { val: FONT_FAMILY.Excalifont as FontFamilyValues, label: "Hand" },
+                              { val: FONT_FAMILY.Nunito as FontFamilyValues, label: "Sans" },
+                              { val: FONT_FAMILY.Cascadia as FontFamilyValues, label: "Code" },
+                              { val: FONT_FAMILY["Lilita One"] as FontFamilyValues, label: "Bold" },
+                            ].map((font) => (
+                              <button
+                                key={font.val}
+                                type="button"
+                                className={`vd-chip-btn ${
+                                  defaultFontFamily === font.val
+                                    ? "vd-chip-btn--active"
+                                    : ""
+                                }`}
+                                onClick={() =>
+                                  onUpdateDefaultStyle({ fontFamily: font.val })
+                                }
+                              >
+                                {font.label}
+                              </button>
+                            ))}
+                          </div>
+                        </div>
                       </Section>
                     </>
                   ) : (
@@ -666,15 +876,15 @@ export const PropertiesPanel: React.FC<RightSidebarProps> = ({
                         )}
                       </Section>
 
-                      {hasText && primary.type === "text" && (
-                        <Section title="Typography" icon={<Type size={14} />}>
+                      {hasText && primaryText && (
+                        <Section title="Typography & Font Stroke" icon={<Type size={14} />}>
                           <SliderInput
                             label="Font Size"
-                            value={primary.fontSize || 20}
+                            value={primaryText.fontSize || 20}
                             min={10}
-                            max={72}
+                            max={96}
                             unit="px"
-                            onChange={(v) => handleBatchUpdate({ fontSize: v })}
+                            onChange={(v) => handleTextBatchUpdate({ fontSize: v })}
                           />
                           <div className="vd-segmented-row">
                             {(["left", "center", "right"] as TextAlign[]).map(
@@ -683,12 +893,12 @@ export const PropertiesPanel: React.FC<RightSidebarProps> = ({
                                   key={align}
                                   type="button"
                                   className={`vd-chip-btn ${
-                                    primary.textAlign === align
+                                    primaryText.textAlign === align
                                       ? "vd-chip-btn--active"
                                       : ""
                                   }`}
                                   onClick={() =>
-                                    handleBatchUpdate({ textAlign: align })
+                                    handleTextBatchUpdate({ textAlign: align })
                                   }
                                 >
                                   {align.charAt(0).toUpperCase() + align.slice(1)}
@@ -696,27 +906,156 @@ export const PropertiesPanel: React.FC<RightSidebarProps> = ({
                               ),
                             )}
                           </div>
-                          <div className="vd-segmented-row" style={{ marginTop: 8 }}>
-                            {[
-                              { val: FONT_FAMILY.Excalifont as FontFamilyValues, label: "Hand" },
-                              { val: FONT_FAMILY.Nunito as FontFamilyValues, label: "Sans" },
-                              { val: FONT_FAMILY.Cascadia as FontFamilyValues, label: "Code" },
-                            ].map((font) => (
+
+                          <div style={{ marginTop: 8 }}>
+                            <span className="pd-properties-panel__label">Font Family</span>
+                            <div className="vd-action-grid-2">
+                              {[
+                                { val: FONT_FAMILY.Excalifont as FontFamilyValues, label: "Handwritten" },
+                                { val: FONT_FAMILY.Nunito as FontFamilyValues, label: "Clean Sans" },
+                                { val: FONT_FAMILY.Cascadia as FontFamilyValues, label: "Monospace" },
+                                { val: FONT_FAMILY["Lilita One"] as FontFamilyValues, label: "Display" },
+                              ].map((font) => (
+                                <button
+                                  key={font.val}
+                                  type="button"
+                                  className={`vd-chip-btn ${
+                                    primaryText.fontFamily === font.val
+                                      ? "vd-chip-btn--active"
+                                      : ""
+                                  }`}
+                                  onClick={() =>
+                                    handleTextBatchUpdate({ fontFamily: font.val })
+                                  }
+                                >
+                                  {font.label}
+                                </button>
+                              ))}
+                            </div>
+                          </div>
+
+                          <div style={{ marginTop: 8 }}>
+                            <span className="pd-properties-panel__label">Font Style</span>
+                            <div className="vd-segmented-row">
                               <button
-                                key={font.val}
                                 type="button"
                                 className={`vd-chip-btn ${
-                                  primary.fontFamily === font.val
+                                  primaryText.customData?.bold
                                     ? "vd-chip-btn--active"
                                     : ""
                                 }`}
                                 onClick={() =>
-                                  handleBatchUpdate({ fontFamily: font.val })
+                                  handleTextCustomDataUpdate({
+                                    bold: !primaryText.customData?.bold,
+                                  })
                                 }
+                                aria-pressed={Boolean(primaryText.customData?.bold)}
                               >
-                                {font.label}
+                                <Bold size={13} />
+                                <span>Bold</span>
                               </button>
-                            ))}
+                              <button
+                                type="button"
+                                className={`vd-chip-btn ${
+                                  primaryText.customData?.italic
+                                    ? "vd-chip-btn--active"
+                                    : ""
+                                }`}
+                                onClick={() =>
+                                  handleTextCustomDataUpdate({
+                                    italic: !primaryText.customData?.italic,
+                                  })
+                                }
+                                aria-pressed={Boolean(primaryText.customData?.italic)}
+                              >
+                                <Italic size={13} />
+                                <span>Italic</span>
+                              </button>
+                              <button
+                                type="button"
+                                className={`vd-chip-btn ${
+                                  primaryText.customData?.underline
+                                    ? "vd-chip-btn--active"
+                                    : ""
+                                }`}
+                                onClick={() =>
+                                  handleTextCustomDataUpdate({
+                                    underline: !primaryText.customData?.underline,
+                                  })
+                                }
+                                aria-pressed={Boolean(primaryText.customData?.underline)}
+                              >
+                                <Underline size={13} />
+                                <span>Underline</span>
+                              </button>
+                            </div>
+                          </div>
+
+                          <div style={{ marginTop: 10 }}>
+                            <ColorPickerRow
+                              label="Text Outline Color"
+                              value={
+                                (primaryText.customData?.textStrokeColor as string) ||
+                                "#0f172a"
+                              }
+                              allowTransparent
+                              onChange={(color) =>
+                                handleTextCustomDataUpdate({
+                                  textStrokeColor: color,
+                                  textStrokeWidth:
+                                    color === "transparent"
+                                      ? 0
+                                      : Math.max(
+                                          1,
+                                          Number(
+                                            primaryText.customData?.textStrokeWidth ||
+                                              1.5,
+                                          ),
+                                        ),
+                                })
+                              }
+                            />
+                            <SliderInput
+                              label="Text Stroke Width"
+                              value={Number(
+                                primaryText.customData?.textStrokeWidth ?? 0,
+                              )}
+                              min={0}
+                              max={12}
+                              step={0.5}
+                              unit="px"
+                              onChange={(w) =>
+                                handleTextCustomDataUpdate({
+                                  textStrokeWidth: w,
+                                  textStrokeColor:
+                                    primaryText.customData?.textStrokeColor ||
+                                    "#0f172a",
+                                })
+                              }
+                            />
+                            <div className="vd-segmented-row">
+                              {(["solid", "dashed", "dotted"] as StrokeStyle[]).map(
+                                (style) => (
+                                  <button
+                                    key={style}
+                                    type="button"
+                                    className={`vd-chip-btn ${
+                                      (primaryText.customData?.textStrokeStyle ||
+                                        "solid") === style
+                                        ? "vd-chip-btn--active"
+                                        : ""
+                                    }`}
+                                    onClick={() =>
+                                      handleTextCustomDataUpdate({
+                                        textStrokeStyle: style,
+                                      })
+                                    }
+                                  >
+                                    {style.charAt(0).toUpperCase() + style.slice(1)}
+                                  </button>
+                                ),
+                              )}
+                            </div>
                           </div>
                         </Section>
                       )}
@@ -938,70 +1277,25 @@ export const PropertiesPanel: React.FC<RightSidebarProps> = ({
               )}
 
               {activeTab === "layers" && (
-                <div className="vd-layers-list">
-                  {reversedLayers.length === 0 ? (
-                    <div className="pd-properties-panel__empty">
-                      <Layers size={28} strokeWidth={1.5} />
-                      <p>No objects on canvas yet. Pick a tool on the left to draw.</p>
-                    </div>
-                  ) : (
-                    reversedLayers.map((el, idx) => {
-                      const isSelected = selectedIds.includes(el.id);
-                      const zNumber = reversedLayers.length - idx;
-                      return (
-                        <div
-                          key={el.id}
-                          className={`vd-layer-item ${
-                            isSelected ? "vd-layer-item--active" : ""
-                          }`}
-                          onClick={() => onSelectElement(el.id, false)}
-                        >
-                          <span className="vd-layer-item__icon">
-                            {getElementLayerIcon(el.type)}
-                          </span>
-                          <span className="vd-layer-item__name">
-                            {getElementDisplayLabel(el, zNumber)}
-                          </span>
-                          <div className="vd-layer-item__actions">
-                            <button
-                              type="button"
-                              className="vd-layer-action"
-                              title="Focus on canvas"
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                onSelectElement(el.id, true);
-                              }}
-                            >
-                              <Crosshair size={12} />
-                            </button>
-                            <button
-                              type="button"
-                              className="vd-layer-action"
-                              title={el.locked ? "Unlock" : "Lock"}
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                onToggleLock([el.id]);
-                              }}
-                            >
-                              {el.locked ? <Lock size={12} /> : <Unlock size={12} />}
-                            </button>
-                            <button
-                              type="button"
-                              className="vd-layer-action vd-layer-action--danger"
-                              title="Delete"
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                onDeleteElements([el.id]);
-                              }}
-                            >
-                              <Trash2 size={12} />
-                            </button>
-                          </div>
-                        </div>
-                      );
-                    })
-                  )}
-                </div>
+                <LayersPanel
+                  allElements={allElements}
+                  selectedElements={selectedElements}
+                  selectedGroupIds={selectedGroupIds}
+                  onSelectElements={onSelectElements}
+                  onToggleVisibility={onToggleVisibility}
+                  onToggleLock={onToggleLock}
+                  onRenameElement={onRenameElement}
+                  onRenameGroup={onRenameGroup}
+                  onDeleteElements={onDeleteElements}
+                  onDuplicateElements={onDuplicateElements}
+                  onGroupElements={onGroupElements}
+                  onUngroupElements={onUngroupElements}
+                  onBringForward={onBringForward}
+                  onSendBackward={onSendBackward}
+                  onBringToFront={onBringToFront}
+                  onSendToBack={onSendToBack}
+                  onReorderLayerBlock={onReorderLayerBlock}
+                />
               )}
             </div>
           </motion.div>

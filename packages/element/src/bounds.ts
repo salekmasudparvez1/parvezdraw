@@ -46,7 +46,11 @@ import {
   deconstructDiamondElement,
   deconstructRectanguloidElement,
 } from "./utils";
-import { intersectElementWithLineSegment } from "./collision";
+import {
+  intersectElementWithLineSegment,
+  isPointInElement,
+  shouldTestInside,
+} from "./collision";
 import { elementOverlapsWithFrame, getContainingFrame } from "./frame";
 
 import type { Drawable, Op } from "roughjs/bin/core";
@@ -1291,10 +1295,30 @@ export const elementsOverlappingBBox = <T extends ExcalidrawElement>({
   if (!elementsMap) {
     elementsMap = arrayToMap(elements) as ElementsMap;
   }
-  const selectionBounds = isExcalidrawElement(bounds)
+  const rawSelectionBounds = isExcalidrawElement(bounds)
     ? getElementBounds(bounds, elementsMap)
     : bounds;
-  const [selectionX1, selectionY1, selectionX2, selectionY2] = selectionBounds;
+  const rawX1 = Math.min(rawSelectionBounds[0], rawSelectionBounds[2]);
+  const rawY1 = Math.min(rawSelectionBounds[1], rawSelectionBounds[3]);
+  const rawX2 = Math.max(rawSelectionBounds[0], rawSelectionBounds[2]);
+  const rawY2 = Math.max(rawSelectionBounds[1], rawSelectionBounds[3]);
+  const selectionX1 = rawX1 === rawX2 ? rawX1 - 0.5 : rawX1;
+  const selectionY1 = rawY1 === rawY2 ? rawY1 - 0.5 : rawY1;
+  const selectionX2 = rawX1 === rawX2 ? rawX2 + 0.5 : rawX2;
+  const selectionY2 = rawY1 === rawY2 ? rawY2 + 0.5 : rawY2;
+  const selectionBounds = [
+    selectionX1,
+    selectionY1,
+    selectionX2,
+    selectionY2,
+  ] as Bounds;
+  const selectionTestPoints: GlobalPoint[] = [
+    pointFrom((selectionX1 + selectionX2) / 2, (selectionY1 + selectionY2) / 2),
+    pointFrom(selectionX1, selectionY1),
+    pointFrom(selectionX2, selectionY1),
+    pointFrom(selectionX2, selectionY2),
+    pointFrom(selectionX1, selectionY2),
+  ];
   const selectionEdges = [
     lineSegment<GlobalPoint>(
       pointFrom(selectionX1, selectionY1),
@@ -1446,45 +1470,37 @@ export const elementsOverlappingBBox = <T extends ExcalidrawElement>({
           true,
         );
         const center = elementCenterPoint(element, elementsMap);
+        const midX =
+          (nonRotatedElementBounds[0] + nonRotatedElementBounds[2]) / 2;
+        const midY =
+          (nonRotatedElementBounds[1] + nonRotatedElementBounds[3]) / 2;
         hasIntersection = [
-          pointRotateRads(
-            pointFrom<GlobalPoint>(
-              (nonRotatedElementBounds[0] + nonRotatedElementBounds[2]) / 2,
-              nonRotatedElementBounds[1],
-            ),
-            center,
-            element.angle,
+          pointFrom<GlobalPoint>(midX, nonRotatedElementBounds[1]),
+          pointFrom<GlobalPoint>(nonRotatedElementBounds[2], midY),
+          pointFrom<GlobalPoint>(midX, nonRotatedElementBounds[3]),
+          pointFrom<GlobalPoint>(nonRotatedElementBounds[0], midY),
+          pointFrom<GlobalPoint>(
+            nonRotatedElementBounds[0],
+            nonRotatedElementBounds[1],
           ),
-          pointRotateRads(
-            pointFrom<GlobalPoint>(
-              nonRotatedElementBounds[2],
-              (nonRotatedElementBounds[1] + nonRotatedElementBounds[3]) / 2,
-            ),
-            center,
-            element.angle,
+          pointFrom<GlobalPoint>(
+            nonRotatedElementBounds[2],
+            nonRotatedElementBounds[1],
           ),
-          pointRotateRads(
-            pointFrom<GlobalPoint>(
-              (nonRotatedElementBounds[0] + nonRotatedElementBounds[2]) / 2,
-              nonRotatedElementBounds[3],
-            ),
-            center,
-            element.angle,
+          pointFrom<GlobalPoint>(
+            nonRotatedElementBounds[2],
+            nonRotatedElementBounds[3],
           ),
-          pointRotateRads(
-            pointFrom<GlobalPoint>(
-              nonRotatedElementBounds[0],
-              (nonRotatedElementBounds[1] + nonRotatedElementBounds[3]) / 2,
-            ),
-            center,
-            element.angle,
+          pointFrom<GlobalPoint>(
+            nonRotatedElementBounds[0],
+            nonRotatedElementBounds[3],
           ),
-        ].some((point) => {
-          return pointInsideBounds(
+        ].some((point) =>
+          pointInsideBounds(
             pointRotateRads(point, center, element.angle),
             selectionBounds,
-          );
-        });
+          ),
+        );
       }
 
       if (!hasIntersection) {
@@ -1497,6 +1513,12 @@ export const elementsOverlappingBBox = <T extends ExcalidrawElement>({
               strokeWidth / 2,
               true, // Stop at first hit for better performance
             ).length > 0,
+        );
+      }
+
+      if (!hasIntersection && shouldTestInside(element)) {
+        hasIntersection = selectionTestPoints.some((point) =>
+          isPointInElement(point, element, elementsMap),
         );
       }
 

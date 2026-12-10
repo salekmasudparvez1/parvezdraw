@@ -6,6 +6,8 @@
 import { exportToSvg } from "@prof/core";
 
 import type {
+  ExcalidrawFrameLikeElement,
+  NonDeleted,
   NonDeletedExcalidrawElement,
 } from "@prof/element/types";
 import type { AppState, BinaryFiles } from "@prof/core/types";
@@ -15,6 +17,18 @@ type ExportOptions = {
   appState: Partial<AppState>;
   files: BinaryFiles;
   name?: string;
+};
+
+const getActiveArtboardFrame = (
+  elements: readonly NonDeletedExcalidrawElement[],
+): NonDeleted<ExcalidrawFrameLikeElement> | null => {
+  const frame = elements.find(
+    (el) =>
+      (el.type === "frame" || el.type === "magicframe") &&
+      Boolean(el.customData?.isArtboard) &&
+      !el.customData?.hidden,
+  );
+  return (frame as NonDeleted<ExcalidrawFrameLikeElement>) ?? null;
 };
 
 /**
@@ -27,6 +41,7 @@ export const exportToPNG = async ({
   name = "parvez-draw",
 }: ExportOptions): Promise<void> => {
   try {
+    const artboardFrame = getActiveArtboardFrame(elements);
     const svg = await exportToSvg({
       elements,
       appState: {
@@ -35,6 +50,8 @@ export const exportToPNG = async ({
         viewBackgroundColor: appState.viewBackgroundColor || "#ffffff",
       },
       files,
+      exportingFrame: artboardFrame,
+      exportPadding: artboardFrame ? 0 : undefined,
     });
 
     // Convert SVG to canvas
@@ -48,9 +65,10 @@ export const exportToPNG = async ({
 
     const img = new Image();
     img.onload = () => {
-      canvas.width = img.width * 2; // 2x for retina
-      canvas.height = img.height * 2;
-      ctx.scale(2, 2);
+      const pixelRatio = artboardFrame ? 1 : 2;
+      canvas.width = img.width * pixelRatio;
+      canvas.height = img.height * pixelRatio;
+      ctx.scale(pixelRatio, pixelRatio);
       ctx.drawImage(img, 0, 0);
       URL.revokeObjectURL(url);
 
@@ -82,6 +100,7 @@ export const exportToSVG = async ({
   name = "parvez-draw",
 }: ExportOptions): Promise<void> => {
   try {
+    const artboardFrame = getActiveArtboardFrame(elements);
     const svg = await exportToSvg({
       elements,
       appState: {
@@ -90,6 +109,8 @@ export const exportToSVG = async ({
         viewBackgroundColor: appState.viewBackgroundColor || "#ffffff",
       },
       files,
+      exportingFrame: artboardFrame,
+      exportPadding: artboardFrame ? 0 : undefined,
     });
 
     const svgString = new XMLSerializer().serializeToString(svg);
@@ -114,6 +135,7 @@ export const exportToPDF = async ({
   files,
 }: ExportOptions): Promise<void> => {
   try {
+    const artboardFrame = getActiveArtboardFrame(elements);
     const svg = await exportToSvg({
       elements,
       appState: {
@@ -122,6 +144,8 @@ export const exportToPDF = async ({
         viewBackgroundColor: appState.viewBackgroundColor || "#ffffff",
       },
       files,
+      exportingFrame: artboardFrame,
+      exportPadding: artboardFrame ? 0 : undefined,
     });
 
     const printWindow = window.open("", "_blank");
@@ -130,14 +154,19 @@ export const exportToPDF = async ({
     }
 
     const svgString = new XMLSerializer().serializeToString(svg);
+    const pageOrientation = artboardFrame
+      ? artboardFrame.height >= artboardFrame.width
+        ? "portrait"
+        : "landscape"
+      : "landscape";
 
     printWindow.document.write(`
       <!DOCTYPE html>
       <html>
         <head>
-          <title>Parvez Draw Export</title>
+          <title>Vision Suite Export</title>
           <style>
-            @page { size: A4 landscape; margin: 0; }
+            @page { size: A4 ${pageOrientation}; margin: 0; }
             body { margin: 0; display: flex; justify-content: center; align-items: center; min-height: 100vh; }
             svg { max-width: 100%; max-height: 100vh; }
           </style>

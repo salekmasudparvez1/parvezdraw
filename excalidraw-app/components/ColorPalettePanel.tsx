@@ -55,16 +55,19 @@ export const ColorPalettePanel: React.FC<ColorPalettePanelProps> = ({
       const viewportWidth = window.innerWidth;
       const viewportHeight = window.innerHeight;
 
-      let x = 100; // Near left sidebar
-      let y = viewportHeight / 2 - rect.height / 2; // Vertically centered
+      let x =
+        viewportWidth <= 640
+          ? Math.max(12, Math.round((viewportWidth - rect.width) / 2))
+          : 100;
+      let y = viewportHeight / 2 - rect.height / 2;
 
       // Keep within viewport
-      if (x + rect.width > viewportWidth - 20) {
-        x = viewportWidth - rect.width - 20;
+      if (x + rect.width > viewportWidth - 12) {
+        x = Math.max(12, viewportWidth - rect.width - 12);
       }
-      if (y < 60) y = 60; // Below top bar
-      if (y + rect.height > viewportHeight - 20) {
-        y = viewportHeight - rect.height - 20;
+      if (y < 56) y = 56;
+      if (y + rect.height > viewportHeight - 52) {
+        y = Math.max(56, viewportHeight - rect.height - 52);
       }
 
       setPosition({ x, y });

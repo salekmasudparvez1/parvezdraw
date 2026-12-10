@@ -10,6 +10,7 @@ import { createPlaceholderEmbeddableLabel } from "@prof/element";
 import { getBoundTextElement } from "@prof/element";
 import {
   isEmbeddableElement,
+  isFrameLikeElement,
   isIframeLikeElement,
   isTextElement,
 } from "@prof/element";
@@ -267,6 +268,46 @@ const _renderStaticScene = ({
   // Apply zoom
   context.scale(appState.zoom.value, appState.zoom.value);
 
+  const viewWidth = normalizedWidth / appState.zoom.value;
+  const viewHeight = normalizedHeight / appState.zoom.value;
+  const artboardFrame = visibleElements.find(
+    (el) =>
+      isFrameLikeElement(el) &&
+      Boolean(el.customData?.isArtboard) &&
+      !el.customData?.hidden,
+  );
+
+  // Studio pasteboard framing for fixed-size canvas artboards
+  if (!isExporting && artboardFrame) {
+    const ax = artboardFrame.x + appState.scrollX;
+    const ay = artboardFrame.y + appState.scrollY;
+    const aw = artboardFrame.width;
+    const ah = artboardFrame.height;
+
+    context.save();
+    context.fillStyle =
+      appState.theme === "dark"
+        ? "rgba(0, 0, 0, 0.36)"
+        : "rgba(15, 23, 42, 0.08)";
+    context.beginPath();
+    context.rect(0, 0, viewWidth, viewHeight);
+    context.rect(ax, ay, aw, ah);
+    context.fill("evenodd");
+
+    context.shadowColor =
+      appState.theme === "dark"
+        ? "rgba(0, 0, 0, 0.45)"
+        : "rgba(15, 23, 42, 0.14)";
+    context.shadowBlur = 18 / appState.zoom.value;
+    context.shadowOffsetY = 4 / appState.zoom.value;
+    context.fillStyle =
+      typeof appState.viewBackgroundColor === "string"
+        ? appState.viewBackgroundColor
+        : "#ffffff";
+    context.fillRect(ax, ay, aw, ah);
+    context.restore();
+  }
+
   // Grid
   if (renderGrid) {
     strokeGrid(
@@ -277,8 +318,8 @@ const _renderStaticScene = ({
       appState.scrollY,
       appState.zoom,
       renderConfig.theme,
-      normalizedWidth / appState.zoom.value,
-      normalizedHeight / appState.zoom.value,
+      viewWidth,
+      viewHeight,
     );
   }
 
@@ -306,7 +347,7 @@ const _renderStaticScene = ({
 
   // Paint visible elements
   visibleElements
-    .filter((el) => !isIframeLikeElement(el))
+    .filter((el) => !isIframeLikeElement(el) && !el.customData?.hidden)
     .forEach((element) => {
       try {
         const frameId = element.frameId || appState.frameToHighlight?.id;
@@ -362,7 +403,7 @@ const _renderStaticScene = ({
         }
 
         const boundTextElement = getBoundTextElement(element, elementsMap);
-        if (boundTextElement) {
+        if (boundTextElement && !boundTextElement.customData?.hidden) {
           renderElement(
             boundTextElement,
             elementsMap,
@@ -393,7 +434,7 @@ const _renderStaticScene = ({
 
   // render embeddables on top
   visibleElements
-    .filter((el) => isIframeLikeElement(el))
+    .filter((el) => isIframeLikeElement(el) && !el.customData?.hidden)
     .forEach((element) => {
       try {
         const render = () => {
